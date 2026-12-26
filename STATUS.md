@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-26_
 
 Plan: [docs/PLAN.md](docs/PLAN.md) · Phases: [docs/PHASES.md](docs/PHASES.md) · ADRs: [docs/adr/](docs/adr/) · CI: [docs/CI.md](docs/CI.md) · Speed: [docs/CI-SPEED.md](docs/CI-SPEED.md), [speed page](docs/speed-tracking.html) · Manual checks: [MANUAL-CHECKS.md](MANUAL-CHECKS.md)
 
@@ -16,6 +16,10 @@ Speed targets still open: CI wall median under 240 s (383 s, n 1 of 10); tokens 
 - CI wall time about 5.7 min, against 8.4 before the speed work and a 6.2 min original median. The 50% goal is not met.
 
 Not tried by hand: phone notifications (64.2), graph view, most screens.
+
+## In progress
+
+- App split, on the run branch, not yet on `main`: shared-places rule and timing baseline; check script narrowed to the change, with slots, build-machine runs, CI first, Linux baselines and one full set per merge batch; model crate with six modules; `app`, `settings_view`, `terminal_area` and `phone/api` split into child files; e2e load fixes; cards panel minors. CI proof of the CI-first wait is still open. First batch: draft pull request #23. Left: the other splits and modules, the remaining load-test fixes, one CI result and the rules for `main`.
 
 ## Next
 
