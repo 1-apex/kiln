@@ -318,13 +318,47 @@ pub(super) struct Names {
     shown: Vec<AccountName>,
 }
 
+pub(super) struct State {
+    /// Titles of the Tickets and External tickets that running Sessions are bound to.
+    pub(super) titles: HashMap<String, String>,
+    pub(super) names: Names,
+    /// Snapshot pruning ran once for this Workspace.
+    pub(super) pruned: bool,
+    pub(super) usage_totals: Usage,
+    /// The open card of a Sessions view, and its window.
+    pub(super) usage_card: Option<(WindowId, String)>,
+    /// The Ticket sidebar is off screen: collapsed, or closed for room.
+    pub(super) sidebar_hidden: bool,
+    /// Shared with the poll thread, which reads the logs and transcripts.
+    pub(super) ticker: Arc<Mutex<TickerState>>,
+    /// A poll has come in, so what the chips hold is real.
+    pub(super) polled: bool,
+    pub(super) poll_every: std::time::Duration,
+}
+
+impl State {
+    pub(super) fn new() -> Self {
+        Self {
+            titles: HashMap::new(),
+            names: Default::default(),
+            pruned: false,
+            usage_totals: Usage::new(),
+            usage_card: None,
+            sidebar_hidden: false,
+            ticker: Arc::default(),
+            polled: false,
+            poll_every: POLL_EVERY,
+        }
+    }
+}
+
 impl TerminalArea {
     pub(crate) fn account_names(&self) -> &[AccountName] {
-        &self.names.shown
+        &self.polling.names.shown
     }
 
     pub(crate) fn account_profile(&self, id: Option<&str>) -> Profile {
-        let known = self.names.profiles.get(&id.map(str::to_owned));
+        let known = self.polling.names.profiles.get(&id.map(str::to_owned));
         known.cloned().unwrap_or_default()
     }
 
@@ -335,8 +369,8 @@ impl TerminalArea {
         cx: &mut Context<Self>,
     ) {
         match email {
-            Some(email) => self.names.status_emails.insert(id, email),
-            None => self.names.status_emails.remove(&id),
+            Some(email) => self.polling.names.status_emails.insert(id, email),
+            None => self.polling.names.status_emails.remove(&id),
         };
         if self.name_accounts() {
             cx.notify();
@@ -350,13 +384,13 @@ impl TerminalArea {
         let shown = accounts::account_names(
             settings,
             &|id| {
-                let email = self.names.status_emails.get(&id.map(str::to_owned));
+                let email = self.polling.names.status_emails.get(&id.map(str::to_owned));
                 email.cloned()
             },
             &|id| self.account_profile(id),
         );
-        let changed = shown != self.names.shown;
-        self.names.shown = shown;
+        let changed = shown != self.polling.names.shown;
+        self.polling.names.shown = shown;
         changed
     }
 
@@ -437,7 +471,7 @@ impl TerminalArea {
     }
 
     pub(crate) fn set_poll_every(&mut self, every: std::time::Duration) {
-        self.poll_every = every;
+        self.polling.poll_every = every;
     }
 
     /// Every `poll_every`: reads new Session events (raising drift cards, ending stale
@@ -448,7 +482,7 @@ impl TerminalArea {
     pub(super) fn start_polling(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
-                let Ok(every) = this.update(cx, |a, _| a.poll_every) else {
+                let Ok(every) = this.update(cx, |a, _| a.polling.poll_every) else {
                     break;
                 };
                 cx.background_executor().timer(every).await;
@@ -475,8 +509,8 @@ impl TerminalArea {
 
     pub(super) fn poll_job(&mut self) -> Option<PollJob> {
         let (ws, settings) = self.context.clone()?;
-        let prune_days = (!self.pruned).then(|| settings.snapshot_prune_days());
-        self.pruned = true;
+        let prune_days = (!self.polling.pruned).then(|| settings.snapshot_prune_days());
+        self.polling.pruned = true;
         Some(PollJob {
             first: self.profile_source(),
             processes: self.process_job(&settings),
@@ -485,7 +519,7 @@ impl TerminalArea {
             dirs: self.dirs.clone(),
             settings,
             live: self.service.ids().iter().map(|t| t.0).collect(),
-            ticker: Arc::clone(&self.ticker),
+            ticker: Arc::clone(&self.polling.ticker),
             wanted: self.wanted_usage(),
         })
     }
@@ -562,13 +596,13 @@ impl TerminalArea {
         let tickets = self.tickets_enabled();
         let mut wanted = Vec::new();
         if tickets
-            && (!self.sidebar_hidden || self.cards_open)
+            && (!self.polling.sidebar_hidden || self.cards_open)
             && let Some(id) = &self.detail_ticket
         {
             wanted.push(Subject::Ticket(id.clone()));
         }
         if self.cards_open
-            && let Some((window, id)) = &self.usage_card
+            && let Some((window, id)) = &self.polling.usage_card
             && *window == self.cards_window
             && let Some(record) = self.sessions.iter().find(|r| r.id == *id)
         {
@@ -603,11 +637,11 @@ impl TerminalArea {
         if result.tickets_changed {
             cx.emit(AreaEvent::TicketsChanged);
         }
-        changed |= !std::mem::replace(&mut self.polled, true);
+        changed |= !std::mem::replace(&mut self.polling.polled, true);
         changed |= result.attention != self.attention || !result.usage.same_data(&self.usage);
         self.attention = result.attention;
         self.session_signals(&attention_before, cx);
-        self.names.profiles = result.profiles;
+        self.polling.names.profiles = result.profiles;
         changed |= self.name_accounts();
         let cards = self.cards.clone();
         self.decision_signals(&cards, cx);
@@ -615,13 +649,13 @@ impl TerminalArea {
         self.usage = result.usage;
         self.check_limit(cx);
         self.phone_signals(Instant::now(), cx);
-        if result.totals != self.usage_totals {
-            self.usage_totals = result.totals;
+        if result.totals != self.polling.usage_totals {
+            self.polling.usage_totals = result.totals;
             cx.emit(AreaEvent::UsageRead);
             changed = true;
         }
-        changed |= result.titles != self.titles;
-        self.titles = result.titles;
+        changed |= result.titles != self.polling.titles;
+        self.polling.titles = result.titles;
         for (terminal, label) in result.labels {
             let id = TerminalId(terminal);
             if let Some(current) = self.session_labels.get_mut(&id)
@@ -645,7 +679,7 @@ impl TerminalArea {
     /// Writes `usage.json` when it has unsaved changes, and the running Sessions' usage
     /// records.
     pub(super) fn save_usage(&self) {
-        let mut ticker = lock(&self.ticker);
+        let mut ticker = lock(&self.polling.ticker);
         ticker.save(&self.dirs);
         if let Some((ws, _)) = &self.context {
             ticker.records.record_running(
@@ -677,7 +711,7 @@ mod tests {
             cx.new(|cx| TerminalArea::new(&dirs, ws, Settings::default(), window, cx))
         });
         area.read_with(cx, |a, _| {
-            assert_eq!(a.poll_every, std::time::Duration::from_secs(2));
+            assert_eq!(a.polling.poll_every, std::time::Duration::from_secs(2));
         });
     }
 }

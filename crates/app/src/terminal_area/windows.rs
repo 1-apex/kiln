@@ -58,7 +58,7 @@ fn open_detached_window(area: Entity<TerminalArea>, id: WindowId, cx: &mut App) 
         area.update(cx, |a, cx| a.window_opened(id, None, cx));
         return;
     }
-    let place = area.update(cx, |a, _| a.open_at.remove(&id));
+    let place = area.update(cx, |a, _| a.window_state.open_at.remove(&id));
     let dims = place
         .and_then(|(_, dims)| dims)
         .unwrap_or_else(|| size(px(DETACHED_SIZE.0), px(DETACHED_SIZE.1)));
@@ -71,7 +71,7 @@ fn open_detached_window(area: Entity<TerminalArea>, id: WindowId, cx: &mut App) 
             .unwrap_or(1.0);
         bounds.origin = point(px(at.x / k - 60.0), px(at.y / k - 20.0));
     }
-    let kept = area.update(cx, |a, _| a.kept_bounds.remove(&id));
+    let kept = area.update(cx, |a, _| a.window_state.kept_bounds.remove(&id));
     let title = format!("Kiln - {}", TerminalArea::window_label(id));
     let hub = area.clone();
     let opened = cx.open_window(
@@ -112,6 +112,22 @@ fn open_detached_window(area: Entity<TerminalArea>, id: WindowId, cx: &mut App) 
     .detach();
 }
 
+#[derive(Default)]
+pub(super) struct State {
+    /// OS windows of detached windows (the main one is owned by the app root).
+    pub(super) handles: HashMap<WindowId, AnyWindowHandle>,
+    /// Detached windows whose OS window is being opened.
+    pub(super) opening: HashSet<WindowId>,
+    /// Where the detached windows were when Kiln's windows closed.
+    pub(super) kept_bounds: HashMap<WindowId, WindowBounds>,
+    /// Where to open the OS window of a tab dragged out, in screen units.
+    pub(super) open_at: HashMap<WindowId, (Point<f32>, Option<Size<Pixels>>)>,
+    /// Windows in the order they were last active: a stand-in for their stacking order.
+    pub(super) recent: Vec<WindowId>,
+    /// Where the tab being dragged would land.
+    pub(super) drop_preview: Option<DropTarget>,
+}
+
 impl TerminalArea {
     /// Brings the window holding `id` to the front.
     pub(crate) fn raise_window_of(&self, id: TerminalId, cx: &mut Context<Self>) {
@@ -122,8 +138,8 @@ impl TerminalArea {
     ///
     /// At `let handle = handle.or_else(||`: The main window is the only one not held here.
     pub(crate) fn raise_window(&self, shown_in: Option<WindowId>, cx: &mut Context<Self>) {
-        let handle = shown_in.and_then(|w| self.handles.get(&w).copied());
-        let detached: Vec<AnyWindowHandle> = self.handles.values().copied().collect();
+        let handle = shown_in.and_then(|w| self.window_state.handles.get(&w).copied());
+        let detached: Vec<AnyWindowHandle> = self.window_state.handles.values().copied().collect();
         cx.defer(move |cx| {
             let handle = handle.or_else(|| {
                 (shown_in == Some(MAIN_WINDOW))
@@ -191,13 +207,14 @@ impl TerminalArea {
         }
         let wanted = self.windows.ids();
         let gone: Vec<WindowId> = self
+            .window_state
             .handles
             .keys()
             .filter(|id| !wanted.contains(id))
             .copied()
             .collect();
         for id in gone {
-            if let Some(handle) = self.handles.remove(&id) {
+            if let Some(handle) = self.window_state.handles.remove(&id) {
                 self.set_window_active(id, false);
                 cx.defer(move |cx| {
                     let _ = handle.update(cx, |_, window, _| window.remove_window());
@@ -205,7 +222,10 @@ impl TerminalArea {
             }
         }
         for id in wanted {
-            if id == MAIN_WINDOW || self.handles.contains_key(&id) || !self.opening.insert(id) {
+            if id == MAIN_WINDOW
+                || self.window_state.handles.contains_key(&id)
+                || !self.window_state.opening.insert(id)
+            {
                 continue;
             }
             let area = cx.entity();
@@ -220,14 +240,14 @@ impl TerminalArea {
         handle: Option<AnyWindowHandle>,
         cx: &mut Context<Self>,
     ) {
-        self.opening.remove(&id);
+        self.window_state.opening.remove(&id);
         let Some(h) = handle else { return };
         if self.hidden {
             cx.defer(move |cx| {
                 let _ = h.update(cx, |_, window, _| window.remove_window());
             });
         } else {
-            self.handles.insert(id, h);
+            self.window_state.handles.insert(id, h);
         }
     }
 
@@ -243,12 +263,12 @@ impl TerminalArea {
         self.hidden = true;
         self.closing = None;
         self.checking.clear();
-        self.drop_preview = None;
+        self.window_state.drop_preview = None;
         self.detail_ticket = None;
         self.notifications.no_window_active();
-        self.recent.clear();
+        self.window_state.recent.clear();
         self.pane_bounds.borrow_mut().clear();
-        for (id, handle) in std::mem::take(&mut self.handles) {
+        for (id, handle) in std::mem::take(&mut self.window_state.handles) {
             let area = cx.entity();
             cx.defer(move |cx| {
                 let bounds = handle.update(cx, |_, window, _| {
@@ -259,7 +279,7 @@ impl TerminalArea {
                 area.update(cx, |a, _| {
                     a.set_window_active(id, false);
                     if let Ok(bounds) = bounds {
-                        a.kept_bounds.insert(id, bounds);
+                        a.window_state.kept_bounds.insert(id, bounds);
                     }
                 });
             });
@@ -275,9 +295,9 @@ impl TerminalArea {
     /// A detached window's OS window is closing (title-bar X): its tabs re-dock into the main
     /// window. Terminals are never killed.
     pub fn window_closed(&mut self, id: WindowId, cx: &mut Context<Self>) {
-        self.handles.remove(&id);
+        self.window_state.handles.remove(&id);
         self.set_window_active(id, false);
-        self.recent.retain(|w| *w != id);
+        self.window_state.recent.retain(|w| *w != id);
         self.pane_bounds.borrow_mut().retain(|k, _| k.0 != id);
         let moved = self.windows.close_window(id);
         if !moved.is_empty() {
@@ -291,8 +311,8 @@ impl TerminalArea {
 
     pub fn window_activated(&mut self, id: WindowId) {
         self.windows.set_focused(id);
-        self.recent.retain(|w| *w != id);
-        self.recent.insert(0, id);
+        self.window_state.recent.retain(|w| *w != id);
+        self.window_state.recent.insert(0, id);
     }
 
     pub fn pane_bounds(&self) -> PaneBounds {
@@ -300,12 +320,12 @@ impl TerminalArea {
     }
 
     pub fn drop_preview(&self) -> Option<DropTarget> {
-        self.drop_preview
+        self.window_state.drop_preview
     }
 
     pub fn set_drop_preview(&mut self, target: Option<DropTarget>, cx: &mut Context<Self>) {
-        if self.drop_preview != target {
-            self.drop_preview = target;
+        if self.window_state.drop_preview != target {
+            self.window_state.drop_preview = target;
             cx.notify();
         }
     }
@@ -345,8 +365,8 @@ impl TerminalArea {
         cx: &mut Context<Self>,
     ) -> Option<(WindowId, Point<Pixels>)> {
         let screen = source.screen?;
-        let detached: Vec<AnyWindowHandle> = self.handles.values().copied().collect();
-        let mut order = self.recent.clone();
+        let detached: Vec<AnyWindowHandle> = self.window_state.handles.values().copied().collect();
+        let mut order = self.window_state.recent.clone();
         order.extend(self.windows.ids());
         let stack = cx.window_stack().unwrap_or_default();
         let mut rects: Vec<(WindowId, Rect, AnyWindowHandle, f32)> = Vec::new();
@@ -354,7 +374,7 @@ impl TerminalArea {
             if id == source.window || rects.iter().any(|r| r.0 == id) {
                 continue;
             }
-            let handle = self.handles.get(&id).copied().or_else(|| {
+            let handle = self.window_state.handles.get(&id).copied().or_else(|| {
                 (id == MAIN_WINDOW)
                     .then(|| cx.windows().into_iter().find(|w| !detached.contains(w)))
                     .flatten()
@@ -387,7 +407,7 @@ impl TerminalArea {
         before: Option<TerminalId>,
         cx: &mut Context<Self>,
     ) {
-        self.drop_preview = None;
+        self.window_state.drop_preview = None;
         let (window, pane, zone) = target;
         if self.windows.drop_tab(terminal, window, pane, zone, before) {
             self.after_change(cx);
@@ -403,7 +423,7 @@ impl TerminalArea {
         source: DragSource,
         cx: &mut Context<Self>,
     ) -> Option<WindowId> {
-        self.drop_preview = None;
+        self.window_state.drop_preview = None;
         if let Some((window, at)) = self.window_under(source, cx) {
             match self.target_in(window, at) {
                 Some(target) => self.drop_tab(terminal, target, None, cx),
@@ -416,7 +436,7 @@ impl TerminalArea {
             return self.move_lone_window(terminal, source.screen?, cx);
         };
         if let Some(screen) = source.screen {
-            self.open_at.insert(id, (screen, None));
+            self.window_state.open_at.insert(id, (screen, None));
         }
         self.after_change(cx);
         Some(id)
@@ -434,9 +454,9 @@ impl TerminalArea {
             .windows
             .window_of(terminal)
             .filter(|w| *w != MAIN_WINDOW)?;
-        let handle = self.handles.remove(&id)?;
+        let handle = self.window_state.handles.remove(&id)?;
         let dims = handle.update(cx, |_, w, _| w.viewport_size()).ok();
-        self.open_at.insert(id, (to, dims));
+        self.window_state.open_at.insert(id, (to, dims));
         self.set_window_active(id, false);
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, _| window.remove_window());

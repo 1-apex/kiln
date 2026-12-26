@@ -173,6 +173,17 @@ fn sent_notice(answers: usize, findings: usize) -> String {
     format!("Sent {} to the agent.", parts.join(" and "))
 }
 
+#[derive(Default)]
+pub(super) struct State {
+    /// Card resolutions (results attached included), off the UI thread and in order.
+    pub(super) card_writes: Writes,
+    /// Pull request cards with a Merge or Discard on its way to GitHub.
+    pub(super) pr_sends: HashSet<String>,
+    pub(super) delivery_verdicts: HashMap<String, Verdict>,
+    pub(super) delivery_pump: deliver::Pump,
+    pub(super) asked_session: Option<String>,
+}
+
 impl TerminalArea {
     /// Sends accepted findings whose Session is ready for them (see [`deliver`]). `force` is a
     /// delivery the user asked to send now. True when something changed on screen.
@@ -200,10 +211,12 @@ impl TerminalArea {
 
     /// [`Self::pump_deliveries`] with the time the delivery waits are measured against.
     fn pump_deliveries_at(&mut self, force: Option<&str>, now: OffsetDateTime) -> bool {
-        if !self.deliveries.iter().any(Delivery::is_pending) && self.delivery_verdicts.is_empty() {
+        if !self.deliveries.iter().any(Delivery::is_pending)
+            && self.card_state.delivery_verdicts.is_empty()
+        {
             return false;
         }
-        let mut pump = std::mem::take(&mut self.delivery_pump);
+        let mut pump = std::mem::take(&mut self.card_state.delivery_pump);
         let report = pump.run(
             &deliver::Env {
                 dirs: &self.dirs,
@@ -215,7 +228,7 @@ impl TerminalArea {
             &self.service,
             force,
         );
-        self.delivery_pump = pump;
+        self.card_state.delivery_pump = pump;
         match report {
             Ok(r) => {
                 if !r.sent.is_empty() {
@@ -230,8 +243,8 @@ impl TerminalArea {
                         .load()
                         .unwrap_or_default();
                 }
-                let changed = !r.sent.is_empty() || r.pending != self.delivery_verdicts;
-                self.delivery_verdicts = r.pending;
+                let changed = !r.sent.is_empty() || r.pending != self.card_state.delivery_verdicts;
+                self.card_state.delivery_verdicts = r.pending;
                 changed
             }
             Err(e) => {
@@ -289,7 +302,7 @@ impl TerminalArea {
         let d = self.deliveries.iter().find(|d| d.id == card)?;
         Some(crate::cards_model::delivery_view(
             d,
-            self.delivery_verdicts.get(card).copied(),
+            self.card_state.delivery_verdicts.get(card).copied(),
         ))
     }
 
@@ -297,7 +310,7 @@ impl TerminalArea {
     /// permission prompt, a question, a shell or an ended Session).
     pub fn send_delivery_now(&mut self, card: &str, cx: &mut Context<Self>) {
         self.pump_deliveries(Some(card));
-        let still = self.delivery_verdicts.get(card).copied();
+        let still = self.card_state.delivery_verdicts.get(card).copied();
         if let Some(v) = still
             && !self
                 .deliveries
@@ -316,7 +329,7 @@ impl TerminalArea {
                 self.deliveries = DeliveryStore::for_dirs(&self.dirs)
                     .load()
                     .unwrap_or_default();
-                self.delivery_verdicts.remove(card);
+                self.card_state.delivery_verdicts.remove(card);
             }
             Err(e) => self.notice = Some(format!("Could not cancel the delivery: {e}")),
         }
@@ -347,7 +360,7 @@ impl TerminalArea {
             self.open_cards_in(MAIN_WINDOW, cx);
         } else if self.cards_open {
             self.cards_open = false;
-            self.asked_session = None;
+            self.card_state.asked_session = None;
             cx.notify();
         }
     }
@@ -383,7 +396,11 @@ impl TerminalArea {
         let Some((ws, _)) = self.context.clone() else {
             return done(Err("no Workspace is open".into()));
         };
-        let Some(turn) = self.card_writes.begin("todo.md", &format!("{op:?}")) else {
+        let Some(turn) = self
+            .card_state
+            .card_writes
+            .begin("todo.md", &format!("{op:?}"))
+        else {
             return;
         };
         let write = turn.id;
@@ -392,7 +409,7 @@ impl TerminalArea {
         );
         cx.spawn(async move |this, cx| {
             let result = job.await;
-            let _ = this.update(cx, |a, _| a.card_writes.finish(write));
+            let _ = this.update(cx, |a, _| a.card_state.card_writes.finish(write));
             done(result);
         })
         .detach();
@@ -412,7 +429,7 @@ impl TerminalArea {
         cx: &mut Context<Self>,
     ) {
         let op = if on { "put aside" } else { "bring back" };
-        let Some(turn) = self.card_writes.begin(id, op) else {
+        let Some(turn) = self.card_state.card_writes.begin(id, op) else {
             return;
         };
         let write = turn.id;
@@ -426,7 +443,7 @@ impl TerminalArea {
             let result = job.await;
             told(result.as_ref().map(drop).map_err(String::clone));
             let _ = this.update(cx, |a, cx| {
-                a.card_writes.finish(write);
+                a.card_state.card_writes.finish(write);
                 match result {
                     Ok(done) => {
                         if let Some(c) = a.cards.iter_mut().find(|c| c.id == done.id) {
@@ -489,7 +506,7 @@ impl TerminalArea {
         let Some((ws, _)) = self.context.clone() else {
             return told(Err("no Workspace is open".into()));
         };
-        let Some(turn) = self.card_writes.begin(id, option) else {
+        let Some(turn) = self.card_state.card_writes.begin(id, option) else {
             return;
         };
         let write = turn.id;
@@ -509,7 +526,7 @@ impl TerminalArea {
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |a, cx| {
-                a.card_writes.finish(write);
+                a.card_state.card_writes.finish(write);
                 told(
                     result
                         .as_ref()
@@ -581,7 +598,7 @@ impl TerminalArea {
         told: Done<Card>,
         cx: &mut Context<Self>,
     ) {
-        if !self.pr_sends.insert(id.to_owned()) {
+        if !self.card_state.pr_sends.insert(id.to_owned()) {
             return;
         }
         let (dirs, gh) = (self.dirs.clone(), github(cx));
@@ -605,7 +622,7 @@ impl TerminalArea {
             let result = job.await;
             told(result.clone());
             let _ = this.update(cx, |a, cx| {
-                a.pr_sends.remove(&id);
+                a.card_state.pr_sends.remove(&id);
                 match result {
                     Ok(done) => {
                         let facts = pr_card::PrFacts::of(&done);
@@ -809,7 +826,7 @@ impl TerminalArea {
 
     /// Whether a card is still being resolved.
     pub fn saving_cards(&self) -> bool {
-        self.card_writes.busy() || !self.pr_sends.is_empty()
+        self.card_state.card_writes.busy() || !self.card_state.pr_sends.is_empty()
     }
 
     /// "Open" on a card: the Session's tab when it runs here, else the Ticket's detail.

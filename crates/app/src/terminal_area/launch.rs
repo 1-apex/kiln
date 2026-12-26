@@ -35,15 +35,27 @@ struct Pending {
     message: String,
 }
 
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) next_doc: u64,
+    /// Sessions asked for by [`TerminalArea::start_session`] whose tab is not open yet.
+    pub(super) starting_for: Vec<(Binding, SessionId)>,
+    /// The bar's Claude button is still starting one.
+    pub(super) claude_starting: bool,
+    /// A shell in a further account is still being started.
+    pub(super) shell_starting: bool,
+    pub(super) fresh: Fresh,
+}
+
 impl TerminalArea {
     /// The suggestion for `session`, as of the last poll.
     pub(crate) fn fresh_offer(&self, session: &str) -> Option<Offer> {
-        self.fresh.offers.get(session).copied()
+        self.launching.fresh.offers.get(session).copied()
     }
 
     /// "Continued in Session 4", once another Session took over from `session`.
     pub(crate) fn continued_label(&self, session: &str) -> Option<String> {
-        let new = self.fresh.store.as_ref()?.continued_in(session)?;
+        let new = self.launching.fresh.store.as_ref()?.continued_in(session)?;
         Some(format!("Continued in Session {}", self.session_name(new)))
     }
 
@@ -75,12 +87,12 @@ impl TerminalArea {
     }
 
     fn fresh_offers(&self) -> HashMap<String, Offer> {
-        let Some(store) = &self.fresh.store else {
+        let Some(store) = &self.launching.fresh.store else {
             return HashMap::new();
         };
         self.sessions
             .iter()
-            .filter(|s| !self.fresh.pending.iter().any(|p| p.old == s.id))
+            .filter(|s| !self.launching.fresh.pending.iter().any(|p| p.old == s.id))
             .filter_map(|s| {
                 let (reasons, tokens) = self.fresh_reasons(s)?;
                 let reason = store.open_reason(&s.id, &reasons)?;
@@ -92,13 +104,13 @@ impl TerminalArea {
     /// Run by each poll: types waiting messages and updates the suggestions. True when what is
     /// shown changed.
     pub(super) fn fresh_tick(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.fresh.store.is_none() {
-            self.fresh.store = Some(fresh::Store::load(&self.dirs));
+        if self.launching.fresh.store.is_none() {
+            self.launching.fresh.store = Some(fresh::Store::load(&self.dirs));
         }
         let typed = self.type_fresh_messages(cx);
         let offers = self.fresh_offers();
-        let changed = offers != self.fresh.offers;
-        self.fresh.offers = offers;
+        let changed = offers != self.launching.fresh.offers;
+        self.launching.fresh.offers = offers;
         typed || changed
     }
 
@@ -108,16 +120,16 @@ impl TerminalArea {
         let Some((reasons, _)) = record.and_then(|r| self.fresh_reasons(r)) else {
             return;
         };
-        if let Some(store) = &mut self.fresh.store {
+        if let Some(store) = &mut self.launching.fresh.store {
             store.close(session, &reasons);
         }
         self.save_fresh(cx);
-        self.fresh.offers.remove(session);
+        self.launching.fresh.offers.remove(session);
         cx.notify();
     }
 
     fn save_fresh(&mut self, cx: &mut Context<Self>) {
-        if let Some(store) = &self.fresh.store
+        if let Some(store) = &self.launching.fresh.store
             && let Err(e) = store.save(&self.dirs)
         {
             self.set_notice(format!("Could not remember that: {e}"), cx);
@@ -132,7 +144,13 @@ impl TerminalArea {
         session: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.fresh.pending.iter().any(|p| p.old == session) {
+        if self
+            .launching
+            .fresh
+            .pending
+            .iter()
+            .any(|p| p.old == session)
+        {
             return;
         }
         let Some((ws, settings)) = self.context.clone() else {
@@ -150,8 +168,8 @@ impl TerminalArea {
         let cards = self.cards.clone();
         let dirs = self.dirs.clone();
         let old = session.to_owned();
-        self.fresh.offers.remove(session);
-        self.fresh.pending.push(Pending {
+        self.launching.fresh.offers.remove(session);
+        self.launching.fresh.pending.push(Pending {
             old: old.clone(),
             new: None,
             message: String::new(),
@@ -182,14 +200,15 @@ impl TerminalArea {
                 });
                 match started {
                     Some(Ok(id)) => {
-                        if let Some(p) = a.fresh.pending.iter_mut().find(|p| p.old == old) {
+                        if let Some(p) = a.launching.fresh.pending.iter_mut().find(|p| p.old == old)
+                        {
                             p.new = Some(id.to_string());
                             p.message = message;
                         }
                         a.relink_ghost(&old, &id.to_string(), cx);
                     }
                     failed => {
-                        a.fresh.pending.retain(|p| p.old != old);
+                        a.launching.fresh.pending.retain(|p| p.old != old);
                         if let Some(Err(e)) = failed {
                             a.set_notice(format!("Could not start a Session: {e}"), cx);
                         }
@@ -205,8 +224,8 @@ impl TerminalArea {
     fn type_fresh_messages(&mut self, cx: &mut Context<Self>) -> bool {
         let mut changed = false;
         let mut at = 0;
-        while at < self.fresh.pending.len() {
-            let p = &self.fresh.pending[at];
+        while at < self.launching.fresh.pending.len() {
+            let p = &self.launching.fresh.pending[at];
             let Some(new) = p.new.clone() else {
                 at += 1;
                 continue;
@@ -215,7 +234,7 @@ impl TerminalArea {
             let open = self.restore.agents.values().any(|(s, _)| *s == new);
             if !open {
                 if self.starting == 0 {
-                    self.fresh.pending.remove(at);
+                    self.launching.fresh.pending.remove(at);
                 } else {
                     at += 1;
                 }
@@ -230,9 +249,9 @@ impl TerminalArea {
                 .terminal
                 .is_some_and(|t| !deliver::Terminals::text_inputs(&self.service, t).is_empty());
             if record.state == SessionState::Ended {
-                self.fresh.pending.remove(at);
+                self.launching.fresh.pending.remove(at);
             } else if typed {
-                self.fresh.pending.remove(at);
+                self.launching.fresh.pending.remove(at);
                 self.set_notice(
                     "The message about the earlier Session was not pasted: \
                      the new one was typed into."
@@ -240,10 +259,10 @@ impl TerminalArea {
                     cx,
                 );
             } else if record.prompts > 0 {
-                self.fresh.pending.remove(at);
-            } else if self.paste_fresh(record, &self.fresh.pending[at].message) {
-                self.fresh.pending.remove(at);
-                if let Some(store) = &mut self.fresh.store {
+                self.launching.fresh.pending.remove(at);
+            } else if self.paste_fresh(record, &self.launching.fresh.pending[at].message) {
+                self.launching.fresh.pending.remove(at);
+                if let Some(store) = &mut self.launching.fresh.store {
                     store.continued(&old, &new);
                     self.save_fresh(cx);
                     changed = true;
@@ -352,8 +371,8 @@ impl TerminalArea {
         cx: &mut Context<Self>,
     ) -> Option<TerminalId> {
         if let Some(path) = &spec.doc {
-            let id = TerminalId(DOC_TAB_BASE + self.next_doc);
-            self.next_doc += 1;
+            let id = TerminalId(DOC_TAB_BASE + self.launching.next_doc);
+            self.launching.next_doc += 1;
             let view = cx.new(|cx| DocView::new(path, cx));
             cx.subscribe(&view, |this, _, ev: &OpenPath, cx| this.open_at(ev, cx))
                 .detach();
@@ -369,8 +388,8 @@ impl TerminalArea {
             return Some(id);
         }
         if let Some(target) = &spec.diff {
-            let id = TerminalId(DOC_TAB_BASE + self.next_doc);
-            self.next_doc += 1;
+            let id = TerminalId(DOC_TAB_BASE + self.launching.next_doc);
+            self.launching.next_doc += 1;
             let ws = self.context.as_ref().map(|(ws, _)| ws.clone());
             let (dirs, area) = (self.dirs.clone(), cx.entity().downgrade());
             let target = target.clone();
@@ -380,16 +399,16 @@ impl TerminalArea {
         }
         if let Some(ticket) = &spec.graph {
             let ticket = kiln_core::ticket::TicketId::parse(ticket).ok()?;
-            let id = TerminalId(DOC_TAB_BASE + self.next_doc);
-            self.next_doc += 1;
+            let id = TerminalId(DOC_TAB_BASE + self.launching.next_doc);
+            self.launching.next_doc += 1;
             let area = cx.entity();
             self.graphs
                 .insert(id, cx.new(|cx| GraphView::new(ticket, area, cx)));
             return Some(id);
         }
         if let Some(path) = &spec.file {
-            let id = TerminalId(DOC_TAB_BASE + self.next_doc);
-            self.next_doc += 1;
+            let id = TerminalId(DOC_TAB_BASE + self.launching.next_doc);
+            self.launching.next_doc += 1;
             let dirs = self.dirs.clone();
             let view = cx.new(|cx| FileView::new(path, dirs, cx));
             let sub = cx.subscribe(&view, move |this, _, ev: &FileEvent, cx| {
@@ -500,8 +519,8 @@ impl TerminalArea {
         cx: &mut Context<Self>,
     ) {
         let busy = match launch {
-            Launch::Claude => std::mem::replace(&mut self.claude_starting, true),
-            Launch::Shell => self.shell_starting,
+            Launch::Claude => std::mem::replace(&mut self.launching.claude_starting, true),
+            Launch::Shell => self.launching.shell_starting,
         };
         if busy {
             return;
@@ -593,7 +612,7 @@ impl TerminalArea {
                     self.launch_session(window, &settings, binding, folder, opts, cx)
                 });
                 if let Err(e) = result {
-                    self.claude_starting = false;
+                    self.launching.claude_starting = false;
                     self.set_notice(format!("Could not start Claude: {e}"), cx);
                 }
             }
@@ -610,14 +629,14 @@ impl TerminalArea {
         id: String,
         cx: &mut Context<Self>,
     ) {
-        self.shell_starting = true;
+        self.launching.shell_starting = true;
         let shell = self.account_shell(folder, id, cx, move |a, terminal, spec, cx| {
             a.place_tab(window, Tab { terminal, spec }, cx);
         });
         cx.spawn(async move |this, cx| {
             shell.await;
             let _ = this.update(cx, |a, acx| {
-                a.shell_starting = false;
+                a.launching.shell_starting = false;
                 acx.notify();
             });
         })
@@ -797,7 +816,12 @@ impl TerminalArea {
         binding: Binding,
         cx: &mut Context<Self>,
     ) -> Result<SessionId, String> {
-        if let Some((_, id)) = self.starting_for.iter().find(|(b, _)| *b == binding) {
+        if let Some((_, id)) = self
+            .launching
+            .starting_for
+            .iter()
+            .find(|(b, _)| *b == binding)
+        {
             return Ok(id.clone());
         }
         let (_, settings) = self.context.clone().ok_or("no Workspace is open")?;
@@ -807,7 +831,7 @@ impl TerminalArea {
             ..StartOptions::default()
         };
         let id = self.launch_session(window, &settings, binding.clone(), cwd, opts, cx)?;
-        self.starting_for.push((binding, id.clone()));
+        self.launching.starting_for.push((binding, id.clone()));
         Ok(id)
     }
 
@@ -861,9 +885,9 @@ impl TerminalArea {
                 .await;
             let _ = this.update(cx, |a, acx| {
                 a.starting -= 1;
-                a.starting_for.retain(|(_, id)| *id != started);
+                a.launching.starting_for.retain(|(_, id)| *id != started);
                 if from_bar {
-                    a.claude_starting = false;
+                    a.launching.claude_starting = false;
                 }
                 acx.notify();
                 let result = prepared.and_then(|p| {
