@@ -115,7 +115,8 @@ EOF
 # The bless run's cargo: rewrites the one baseline.
 printf '#!/usr/bin/env bash\necho new > crates/app/e2e/linux/cards.png\n' > "$D/bin/cargo"
 chmod +x "$tmp/bin/ssh" "$tmp/bin/scp" "$D/bin/cargo"
-export PATH="$tmp/bin:$PATH" FAKE="$fake" KILN_BUILD_HOST="box-$$"
+box="box-$$"
+export PATH="$tmp/bin:$PATH" FAKE="$fake" KILN_BUILD_HOST="$box"
 
 repo=$tmp/repo
 git init -q "$repo"
