@@ -42,6 +42,11 @@ const MOVED: &[&str] = &[
     "panel_sides",
     "chips",
     "diff_poll",
+    "result_view",
+    "cards_model",
+    "ghosts_model",
+    "console",
+    "wide_view",
 ];
 
 #[test]
