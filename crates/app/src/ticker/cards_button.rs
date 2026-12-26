@@ -6,10 +6,23 @@ use super::layout::{bar_content, button_height, measure};
 use super::{CARDS, Ticker};
 use crate::motion::pulse;
 use crate::status_bar_model::Tone;
-use crate::ticker_model::CardButton;
+use crate::ticker_model::{Arrivals, CardButton};
 use crate::tokens::{self, space};
 
+#[derive(Default)]
+pub(super) struct State {
+    arrivals: Arrivals,
+}
+
 impl Ticker {
+    pub(super) fn pulse_arrivals(&mut self, cx: &mut Context<Self>) {
+        if let Some(keys) = self.area.read(cx).chip_keys()
+            && !self.cards_state.arrivals.update(keys).is_empty()
+        {
+            self.pulses.fire(CARDS);
+        }
+    }
+
     /// The one card button, always there: it opens the card panel on what is most urgent, and
     /// closes it.
     pub(super) fn render_cards_button(

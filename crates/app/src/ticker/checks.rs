@@ -1,13 +1,124 @@
-use gpui::{AnyElement, ClickEvent, Context, SharedString, div, prelude::*, px};
-use gpui_component::ActiveTheme;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 
-use super::layout::{button_height, icon_side, measure};
-use super::{CHECKS, SharedIcon, Ticker};
-use crate::checks_panel;
-use crate::motion::{IconSwap, pulse};
+use gpui::{
+    AnyElement, Bounds, ClickEvent, Context, Deferred, Entity, Pixels, SharedString, Window,
+    deferred, div, prelude::*, px,
+};
+use gpui_component::ActiveTheme;
+use kiln_core::windows::WindowId;
+
+use super::layout::{button_height, icon_side, measure, text_width};
+use super::{CHECKS_PRIORITY, SharedIcon, Ticker};
+use crate::checks_panel::{self, CHECKS_WIDTH, ChecksPanel, RunEnds};
+use crate::motion::{IconSwap, grow, pulse};
+use crate::status_bar_model::RESET_PRIORITY;
+use crate::terminal_area::TerminalArea;
 use crate::tokens::{radius, space};
 
+/// Its scope goes first, then the changed count: both before the reset times.
+const SCOPE_PRIORITY: u8 = RESET_PRIORITY - 2;
+const CHANGED_PRIORITY: u8 = RESET_PRIORITY - 1;
+/// The check button, which opens its log.
+const CHECKS: &str = "checks";
+
+#[derive(Default)]
+pub(super) struct State {
+    run_ends: RunEnds,
+}
+
+pub(super) fn new_checks_panel(
+    area: &Entity<TerminalArea>,
+    window: WindowId,
+    bounds: &Rc<RefCell<HashMap<SharedString, Bounds<Pixels>>>>,
+    cx: &mut Context<Ticker>,
+) -> Entity<ChecksPanel> {
+    let openers = bounds.clone();
+    let on_button = Box::new(move |at| {
+        openers
+            .borrow()
+            .get(CHECKS)
+            .is_some_and(|b| b.contains(&at))
+    });
+    let checks = cx.new(|cx| ChecksPanel::new(area.clone(), window, on_button, cx));
+    cx.observe(&checks, |_, _, cx| cx.notify()).detach();
+    checks
+}
+
+pub(super) fn check_widths(
+    check: Option<&(checks_panel::Label, String)>,
+    size: u32,
+    gap: f32,
+) -> impl Iterator<Item = (u8, f32)> {
+    check.into_iter().flat_map(move |(label, _)| {
+        let part = |p: &Option<String>| p.as_ref().map_or(0.0, |t| text_width(t, size));
+        let stale = label
+            .changed
+            .as_ref()
+            .map_or(0.0, |_| text_width(checks_panel::STALE_SHORT, size));
+        let button = text_width(&label.result, size) + stale + icon_side(size).as_f32() + 3.0 * gap;
+        [
+            (CHECKS_PRIORITY, button),
+            (SCOPE_PRIORITY, part(&label.scope) + space::XS.as_f32()),
+            (CHANGED_PRIORITY, (part(&label.changed) - stale).max(0.0)),
+        ]
+    })
+}
+
 impl Ticker {
+    pub(super) fn pulse_run_ends(&mut self, cx: &mut Context<Self>) {
+        for session in self
+            .check_state
+            .run_ends
+            .update(self.area.read(cx).digests())
+        {
+            self.pulses.fire(format!("{CHECKS}:{session}"));
+        }
+    }
+
+    /// At `let log_left = self.anchor_of(CHECKS, …`: Where the log hangs, from the last paint.
+    pub(super) fn push_checks(
+        &self,
+        left: &mut Vec<AnyElement>,
+        check: Option<(checks_panel::Label, String)>,
+        check_shown: &[bool],
+        size: u32,
+        cx: &mut Context<Self>,
+    ) -> Option<f32> {
+        let log_left = self.anchor_of(CHECKS, CHECKS_WIDTH);
+        self.bounds.borrow_mut().remove(CHECKS);
+        if let (Some((label, session)), [true, scope, changed]) = (check, check_shown) {
+            left.push(self.render_checks(&label, session, *scope, *changed, size, cx));
+        }
+        log_left
+    }
+
+    pub(super) fn checks_popup(
+        &self,
+        log_open: bool,
+        log_left: Option<f32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Deferred> {
+        grow(
+            "checks-grow",
+            log_open,
+            true,
+            self.checks.clone(),
+            window,
+            cx,
+        )
+        .map(|wipe| {
+            let place = div().absolute().bottom_full();
+            let place = match log_left {
+                Some(x) => place.left(px(x)),
+                None => place.left(space::SM),
+            };
+            deferred(place.child(wipe))
+        })
+    }
+
     /// The check button's parts now, for the focused Claude Session of this window.
     pub fn check_label(&self, cx: &gpui::App) -> Option<checks_panel::Label> {
         if !self.shows("checks", cx) {

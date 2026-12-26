@@ -3,19 +3,24 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Div, Pixels, SharedString, canvas, div, prelude::*, px,
+    AnyElement, Bounds, ClickEvent, Context, Div, IntoElement, Pixels, SharedString, canvas, div,
+    prelude::*, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Icon, Sizable as _};
 use kiln_core::session::Binding;
 use kiln_core::settings::{DEFAULT_STATUS_BAR_TEXT, STATUS_BAR_TEXT_MAX, STATUS_BAR_TEXT_MIN};
 
-use super::{Focused, PLACE_MAX, Ticker};
+use super::{Focused, STRIP, Ticker};
 use crate::app::DIVIDER_STRETCH;
 use crate::motion::rubber_clamp;
-use crate::status_bar_model::fit;
+use crate::status_bar_model::{Group, Segment, fit};
 use crate::terminal_area::doc_target;
+use crate::ticker_model::CardButton;
 use crate::tokens::{HIT_TARGET, space};
+
+/// Longest a Ticket name may get.
+const PLACE_MAX: f32 = 220.0;
 
 /// Height of the strip: a row of buttons as tall as the hit target, and its border.
 pub(super) const STRIP_HEIGHT: f32 = 32.0;
@@ -187,7 +192,97 @@ pub(super) fn text_width(text: &str, size: u32) -> f32 {
     chars * CHAR_WIDTH * scale(size)
 }
 
+/// At `let mut places: Vec<(Place, String)> = …`: What fits beside the card button, from the
+/// width the bar had when last painted.
+pub(super) fn places(focused: Option<&Focused>, running: Option<String>) -> Vec<(Place, String)> {
+    let mut places: Vec<(Place, String)> = focused.map_or_else(Vec::new, |f| {
+        [Place::Ticket, Place::Link, Place::DocSource, Place::Doc]
+            .into_iter()
+            .filter_map(|p| Some((p, place_label(p, f)?)))
+            .collect()
+    });
+    places.extend(running.map(|label| (Place::Running, label)));
+    places
+}
+
+pub(super) fn place_widths(
+    places: &[(Place, String)],
+    size: u32,
+    gap: f32,
+) -> impl Iterator<Item = (u8, f32)> {
+    places.iter().map(move |(p, text)| {
+        let width = (text_width(text, size) + 2.0 * gap).min(PLACE_MAX * scale(size));
+        (p.priority(), width + gap)
+    })
+}
+
 impl Ticker {
+    pub(super) fn room(
+        &self,
+        segments: &[Segment],
+        card: &CardButton,
+        size: u32,
+        height: f32,
+        gap: f32,
+    ) -> f32 {
+        let mut groups: Vec<Group> = segments.iter().map(|s| s.key.group()).collect();
+        groups.dedup();
+        #[allow(clippy::cast_precision_loss)]
+        let rules = groups.len().saturating_sub(1) as f32 * (gap + 1.0);
+        let width = self
+            .bounds
+            .borrow()
+            .get(STRIP)
+            .map_or(f32::MAX, |b| b.size.width.as_f32());
+        let button_width = card.text.as_ref().map_or(height, |t| {
+            text_width(t, size) + icon_side(size).as_f32() + 4.0 * gap
+        });
+        width - (button_width + gap) - 3.0 * gap - rules
+    }
+
+    pub(super) fn place_buttons(
+        &self,
+        places: Vec<(Place, String)>,
+        place_shown: &[bool],
+        focused: Option<&Focused>,
+        size: u32,
+    ) -> (Option<String>, Vec<AnyElement>) {
+        let mut running = None;
+        let mut left: Vec<AnyElement> = Vec::new();
+        for ((place, label), shown) in places.into_iter().zip(place_shown) {
+            match focused {
+                _ if !*shown => {}
+                _ if place == Place::Running => running = Some(label),
+                Some(f) => left.push(self.render_place(place, label, f, size)),
+                None => {}
+            }
+        }
+        (running, left)
+    }
+
+    /// At `if old.is_none_or(|o| o.size.width != …`: What fits was decided with the old width: draw
+    /// again.
+    pub(super) fn measure_strip(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let strip_bounds = self.bounds.clone();
+        let view = cx.entity().downgrade();
+        canvas(
+            move |b, window, _| {
+                let old = strip_bounds.borrow_mut().insert(STRIP.into(), b);
+                if old.is_none_or(|o| o.size != b.size) {
+                    window.on_next_frame(move |_, cx| {
+                        let _ = view.update(cx, |_, cx| cx.notify());
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top(px(-1.0))
+        .bottom_0()
+        .left_0()
+        .w_full()
+    }
+
     /// A button with an action of the focused terminal's Session. The folder and branch are on
     /// the line above the terminal.
     pub(super) fn render_place(
@@ -259,7 +354,7 @@ impl Ticker {
 mod tests {
     use super::*;
     use crate::cards_panel::PANEL_WIDTH;
-    use crate::status_bar_model::{self, Level, Segment, SegmentKey};
+    use crate::status_bar_model::{self, Level, SegmentKey};
     use crate::ticker::usage::{rules_within, segment_width};
     use kiln_core::time::OffsetDateTime;
     use kiln_core::usage::UsageReport;

@@ -1,10 +1,77 @@
-use gpui::{AnyElement, ClickEvent, Context, SharedString, div, prelude::*, px};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, Bounds, ClickEvent, Context, Deferred, Entity, Pixels, SharedString, Window,
+    deferred, div, prelude::*, px,
+};
+use kiln_core::windows::WindowId;
 
 use super::layout::{button_height, measure, meter_width, scale, text_width};
-use super::{MODELS, TOKENS, Ticker};
+use super::{Focused, Ticker};
 use crate::accounts_model::colour;
-use crate::status_bar_model::{Group, Level, Segment, SegmentKey, level};
+use crate::live_card::{FRESH_LABEL, fresh_suggestion};
+use crate::motion::grow;
+use crate::status_bar_model::{Group, Level, RESET_PRIORITY, Segment, SegmentKey, level};
+use crate::terminal_area::{Offer, TerminalArea};
 use crate::tokens::{self, radius, space};
+use crate::usage_panel::{USAGE_WIDTH, UsagePanel};
+
+/// The parts of the bar that open the usage table.
+const TOKENS: &str = "usage-tokens";
+const MODELS: &str = "usage-models";
+
+pub(super) struct State {
+    /// The part of the bar that last opened the usage table: it hangs from there.
+    opener: &'static str,
+}
+
+impl State {
+    pub(super) fn new() -> Self {
+        Self { opener: TOKENS }
+    }
+}
+
+pub(super) fn new_usage_panel(
+    area: &Entity<TerminalArea>,
+    window: WindowId,
+    bounds: &Rc<RefCell<HashMap<SharedString, Bounds<Pixels>>>>,
+    cx: &mut Context<Ticker>,
+) -> Entity<UsagePanel> {
+    let openers = bounds.clone();
+    let on_opener = Box::new(move |at| {
+        let bounds = openers.borrow();
+        [TOKENS, MODELS]
+            .iter()
+            .any(|key| bounds.get(*key).is_some_and(|b| b.contains(&at)))
+    });
+    let usage = cx.new(|cx| UsagePanel::new(area.clone(), window, on_opener, cx));
+    cx.observe(&usage, |_, _, cx| cx.notify()).detach();
+    usage
+}
+
+pub(super) fn segment_widths(segments: &[Segment], size: u32) -> impl Iterator<Item = (u8, f32)> {
+    segments
+        .iter()
+        .map(move |s| (s.key.priority(), segment_width(s, size)))
+        .chain(segments.iter().map(move |s| {
+            let width = s.reset.as_ref().map_or(0.0, |r| text_width(r, size));
+            (RESET_PRIORITY, width + space::XS.as_f32())
+        }))
+}
+
+pub(super) fn fresh_width(
+    fresh: Option<&(Offer, String)>,
+    size: u32,
+    height: f32,
+    gap: f32,
+) -> Option<(u8, f32)> {
+    fresh.map(|_| {
+        let width = text_width(FRESH_LABEL, size) + height + 4.0 * gap;
+        (SegmentKey::Context.priority(), width)
+    })
+}
 
 pub(super) const METER_HEIGHT: f32 = 6.0;
 pub(super) const BOX_HEIGHT: f32 = 22.0;
@@ -223,7 +290,7 @@ impl Ticker {
                     });
                     this.close_processes(window, cx);
                     if !this.usage.read(cx).is_open() {
-                        this.opener = key;
+                        this.usage_state.opener = key;
                     }
                     this.usage.update(cx, |p, pcx| p.toggle(window, pcx));
                 }))
@@ -237,5 +304,86 @@ impl Ticker {
             });
         }
         out
+    }
+
+    pub(super) fn fresh_offered(
+        &self,
+        focused: Option<&Focused>,
+        segments: &[Segment],
+        cx: &gpui::App,
+    ) -> Option<(Offer, String)> {
+        focused
+            .and_then(|f| Some(f.session.as_ref()?.0.clone()))
+            .and_then(|s| Some((self.area.read(cx).fresh_offer(&s)?, s)))
+            .filter(|_| segments.iter().any(|s| s.key == SegmentKey::Context))
+    }
+
+    pub(super) fn fresh_element(
+        &self,
+        fresh: Option<(Offer, String)>,
+        fresh_shown: &[bool],
+        compact: bool,
+        size: u32,
+    ) -> Option<AnyElement> {
+        fresh
+            .filter(|_| fresh_shown == [true])
+            .map(|(offer, session)| {
+                let area = &self.area;
+                fresh_suggestion(
+                    "bar",
+                    &session,
+                    offer,
+                    area,
+                    self.window,
+                    compact,
+                    Some(size),
+                )
+                .into_any_element()
+            })
+    }
+
+    /// At `let left_of = self.anchor_of(self.opener, …`: Where the table hangs, from the last
+    /// paint.
+    ///
+    /// At `for key in [TOKENS, MODELS]`: A group that is not painted any more must not be found
+    /// where it was.
+    pub(super) fn push_right(
+        &self,
+        segments: &[Segment],
+        (segment_shown, reset_shown): (&[bool], &[bool]),
+        fresh: Option<AnyElement>,
+        theme: &gpui_component::Theme,
+        size: u32,
+        cx: &mut Context<Self>,
+    ) -> (Vec<AnyElement>, Option<f32>) {
+        let right: Vec<(&Segment, bool)> = segments
+            .iter()
+            .zip(segment_shown.iter().zip(reset_shown))
+            .filter(|(_, (shown, _))| **shown)
+            .map(|(s, (_, reset))| (s, *reset))
+            .collect();
+        let left_of = self.anchor_of(self.usage_state.opener, USAGE_WIDTH);
+        for key in [TOKENS, MODELS] {
+            self.bounds.borrow_mut().remove(key);
+        }
+        let right = self.render_usage(&right, fresh, theme, size, cx);
+        (right, left_of)
+    }
+
+    pub(super) fn usage_popup(
+        &self,
+        open: bool,
+        left_of: Option<f32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Deferred> {
+        grow("usage-grow", open, true, self.usage.clone(), window, cx).map(|wipe| {
+            let place = div().absolute().bottom_full();
+            let place = match left_of {
+                Some(x) => place.left(px(x)),
+                None => place.right(space::SM),
+            };
+            deferred(place.child(wipe))
+        })
     }
 }
