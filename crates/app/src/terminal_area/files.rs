@@ -276,7 +276,7 @@ impl TerminalArea {
 
     /// Shows a markdown file in a doc tab of `window`, or selects the tab that already shows it.
     ///
-    /// At `self.held_tabs.retain(|t| t.doc.as_deref() != …`: Open again: from now on it is
+    /// At `self.file_state.held_tabs.retain(|t| t.doc.as_deref() != …`: Open again: from now on it is
     /// remembered as an open tab, and closing it forgets it.
     pub fn open_doc_tab(
         &mut self,

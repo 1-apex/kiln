@@ -617,7 +617,7 @@ impl TerminalArea {
         wanted
     }
 
-    /// At `changed |= !std::mem::replace(&mut self.polled, …`: The first poll fills the chips;
+    /// At `changed |= !std::mem::replace(&mut self.polling.polled, …`: The first poll fills the chips;
     /// nothing in it is news.
     ///
     /// Usage is compared with `UsageReport::same_data`: `now` moves on every poll, nested too.
