@@ -166,6 +166,10 @@ run_on() {
                     [ -n "$pc" ] || return 76
                     build=
                     ;;
+                77)
+                    [ -n "$pc" ] || return 77
+                    build=
+                    ;;
                 *) return "$code" ;;
             esac
         fi
@@ -211,7 +215,7 @@ both() {
     echo "== this PC"
     cat "$log"
     rm -f "$log"
-    [ "$code" = 0 ] || [ "$code" = 76 ] || return "$code"
+    [ "$code" = 0 ] || [ "$code" = 76 ] || [ "$code" = 77 ] || return "$code"
     return "$pc_code"
 }
 
@@ -230,6 +234,8 @@ case $on in
         }
         run_on build || code=$?
         [ "$code" != 76 ] || no_linux
+        # remote.sh has said how much is free.
+        [ "$code" != 77 ] || code=1
         ;;
     auto)
         if [ -z "${KILN_BUILD_HOST:-}" ] || [ -n "$dirty" ]; then

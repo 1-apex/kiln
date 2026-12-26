@@ -104,6 +104,7 @@ bless_inside() {
 # Sent after remote-slot.sh: <lane> <sha> <stage name> <slots>.
 bless_remote() {
     local lane=$1 sha=$2 stage=$3 slots=$4
+    use_sccache
     in_slot "$slots" "$lane" bash -c "$(declare -f bless_list bless_inside); bless_inside \"\$@\"" bless_inside \
         "$D/lanes/$lane" "$sha" "$stage"
 }
@@ -133,6 +134,16 @@ bless_main() {
     lane=$(lane_name "$top")
     stage="bless-$$-$RANDOM"
     echo "lane=$lane sha=$sha"
+    # The lane to be blessed stays, however old.
+    remote_preflight "$lane" || code=$?
+    case $code in
+        0) ;;
+        77) return 4 ;;
+        *)
+            echo "bless.sh: no Linux machine: the connection failed" >&2
+            return 4
+            ;;
+    esac
 
     bless_tmp=$(mktemp -d) || return 4
     trap 'rm -rf "$bless_tmp"' EXIT
@@ -157,7 +168,12 @@ bless_main() {
             echo "bless.sh: no Linux machine: the connection failed" >&2
             return 4
             ;;
-        *) return "$code" ;;
+        3) return 3 ;;
+        *)
+            # The bless run built: its output goes, test.log and the source stay.
+            remote_clean "$lane" "$sha" red
+            return "$code"
+            ;;
     esac
 
     dir=kiln-remote/lanes/$lane/$stage
@@ -171,6 +187,11 @@ bless_main() {
         echo "copied: $top/crates/app/e2e/linux/${image##*/}"
         count=$((count + 1))
     done
+    if [ "$code" = 0 ] && [ "$count" -gt 0 ]; then
+        remote_clean "$lane" "$sha" green
+    else
+        remote_clean "$lane" "$sha" red
+    fi
     echo "done exit=$code images=$count (nothing committed)"
     return "$code"
 }

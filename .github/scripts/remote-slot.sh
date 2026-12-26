@@ -2,6 +2,23 @@
 # The build machine's side of a slot. Sent ahead of a script, or sourced; needs flock and unshare.
 . "$HOME/kiln-remote/env.sh" || exit 1
 
+# The shared compile cache, when the build account has it; set for this script only, never globally.
+# It lives outside the lanes, so no clean-up deletes it. What depends on the install is set here.
+# The server takes its settings from whoever starts it, and listens on a socket, not on a port
+# that other accounts could send compiles to.
+use_sccache() {
+    # env.sh and each lane change HOME; D is always <the account's home>/kiln-remote.
+    local home=${D%/*}
+    local binary=$home/.local/opt/sccache-0.23.0/bin/sccache
+    [ -x "$binary" ] || {
+        echo "kiln: no sccache on the build machine: building without a shared compile cache"
+        return 0
+    }
+    export RUSTC_WRAPPER=$binary SCCACHE_DIR=$home/.cache/sccache-kiln SCCACHE_CACHE_SIZE=20G \
+        SCCACHE_SERVER_UDS=$home/.cache/sccache-kiln.sock CARGO_INCREMENTAL=0 \
+        SCCACHE_BASEDIRS_GIT_ROOT=true SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS=CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH
+}
+
 # in_slot <count> <lane> <command> [<arg>...]: 75 at once when the lane is busy or all slots are taken.
 # Stdin is the heartbeat: the run ends with it, or after 60 s without a line.
 in_slot() (
@@ -12,14 +29,17 @@ in_slot() (
     case ${RUSTC_WRAPPER:-} in
         sccache | */sccache)
             # The server starts before the locks, so it never holds one.
-            "$RUSTC_WRAPPER" --start-server > /dev/null 2>&1 < /dev/null ||
+            # Niced: the server runs the compiles.
+            nice -n 10 "$RUSTC_WRAPPER" --start-server > /dev/null 2>&1 < /dev/null ||
                 "$RUSTC_WRAPPER" --show-stats > /dev/null 2>&1 || unset RUSTC_WRAPPER
             ;;
     esac
     L=$D/lanes/$lane
-    mkdir -p "$D/locks" "$L/home" || exit 1
+    mkdir -p "$D/locks" || exit 1
     exec {lane_fd}> "$D/locks/lane-$lane.lock" || exit 1
     flock -n "$lane_fd" || exit 75
+    # After the lock: a sweep may delete the lane until then. Its age counts from the last run.
+    mkdir -p "$L/home" && touch "$L" || exit 1
     slot=0
     for ((n = 1; n <= count; n++)); do
         exec {slot_fd}> "$D/locks/slot-$n.lock" || exit 1
