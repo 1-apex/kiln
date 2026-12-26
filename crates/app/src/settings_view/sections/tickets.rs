@@ -1,6 +1,6 @@
 //! Tickets, their result cards and external ticket prefixes.
 
-use gpui::{App, Context, Div, SharedString, Window, div, prelude::*, px};
+use gpui::{App, Context, Div, Entity, SharedString, Window, div, prelude::*, px};
 use gpui_component::button::Button;
 use gpui_component::button::ButtonVariants;
 use gpui_component::input::{Input, InputState};
@@ -12,14 +12,47 @@ use crate::settings_view::{PrefixRow, SettingsView, switch};
 use crate::tokens::space;
 use crate::ui::error_text;
 
+pub(in crate::settings_view) struct State {
+    pub(in crate::settings_view) retention: Entity<InputState>,
+    pub(in crate::settings_view) result_cards: bool,
+    tickets_enabled: bool,
+    rows: Vec<PrefixRow>,
+}
+
+impl State {
+    pub(in crate::settings_view) fn new(
+        s: &Settings,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Self {
+        let days = s.done_retention_days.to_string();
+        Self {
+            retention: cx.new(|cx| InputState::new(window, cx).default_value(days)),
+            result_cards: s.result_cards,
+            tickets_enabled: s.tickets_enabled,
+            rows: Vec::new(),
+        }
+    }
+}
+
 impl SettingsView {
+    pub(in crate::settings_view) fn add_prefix_rows(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for p in self.settings.external_prefixes.clone() {
+            self.add_row(&p.prefix, &p.url_template, window, cx);
+        }
+    }
+
     pub fn set_result_cards(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.result_cards = on;
+        self.tickets.result_cards = on;
         cx.notify();
     }
 
     pub fn set_tickets_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.tickets_enabled = on;
+        self.tickets.tickets_enabled = on;
         cx.notify();
     }
 
@@ -45,13 +78,13 @@ impl SettingsView {
         };
         Self::watch(&row.prefix, cx);
         Self::watch(&row.template, cx);
-        self.rows.push(row);
+        self.tickets.rows.push(row);
         cx.notify();
     }
 
     fn remove_row(&mut self, i: usize, cx: &mut Context<Self>) {
-        if i < self.rows.len() {
-            self.rows.remove(i);
+        if i < self.tickets.rows.len() {
+            self.tickets.rows.remove(i);
         }
         self.errors.clear();
         cx.notify();
@@ -73,13 +106,13 @@ pub(in crate::settings_view) const SECTION: Section = Section {
                 draw: |view, row, cx| {
                     switch(
                         row,
-                        view.tickets_enabled,
+                        view.tickets.tickets_enabled,
                         true,
                         cx,
                         SettingsView::set_tickets_enabled,
                     )
                 },
-                store: |view, s, _, _| s.tickets_enabled = view.tickets_enabled,
+                store: |view, s, _, _| s.tickets_enabled = view.tickets.tickets_enabled,
                 reset: Some(|view, s, _, cx| view.set_tickets_enabled(s.tickets_enabled, cx)),
             }),
         },
@@ -91,9 +124,13 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             changes: Part::Sidebar,
             control: Some(Control {
                 labelled: false,
-                draw: |view, _, _| div().w(px(120.0)).child(Input::new(&view.retention)),
+                draw: |view, _, _| {
+                    div()
+                        .w(px(120.0))
+                        .child(Input::new(&view.tickets.retention))
+                },
                 store: |view, s, errors, cx| match parse_retention_days(
-                    &view.retention.read(cx).value(),
+                    &view.tickets.retention.read(cx).value(),
                 ) {
                     Ok(n) => s.done_retention_days = n,
                     Err(e) => {
@@ -102,7 +139,8 @@ pub(in crate::settings_view) const SECTION: Section = Section {
                 },
                 reset: Some(|view, s, window, cx| {
                     let value = s.done_retention_days.to_string();
-                    view.retention
+                    view.tickets
+                        .retention
                         .update(cx, |i, cx| i.set_value(value, window, cx));
                 }),
             }),
@@ -118,13 +156,13 @@ pub(in crate::settings_view) const SECTION: Section = Section {
                 draw: |view, row, cx| {
                     switch(
                         row,
-                        view.result_cards,
+                        view.tickets.result_cards,
                         true,
                         cx,
                         SettingsView::set_result_cards,
                     )
                 },
-                store: |view, s, _, _| s.result_cards = view.result_cards,
+                store: |view, s, _, _| s.result_cards = view.tickets.result_cards,
                 reset: Some(|view, s, _, cx| {
                     view.set_result_cards(s.result_cards, cx);
                 }),
@@ -141,7 +179,7 @@ pub(in crate::settings_view) const SECTION: Section = Section {
                 draw: draw_prefixes,
                 store: store_prefixes,
                 reset: Some(|view, s, window, cx| {
-                    view.rows.clear();
+                    view.tickets.rows.clear();
                     for p in &s.external_prefixes {
                         view.add_row(&p.prefix, &p.url_template, window, cx);
                     }
@@ -154,7 +192,7 @@ pub(in crate::settings_view) const SECTION: Section = Section {
 
 fn draw_prefixes(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView>) -> Div {
     let mut rows = div().flex().flex_col().gap_2();
-    for (i, row) in view.rows.iter().enumerate() {
+    for (i, row) in view.tickets.rows.iter().enumerate() {
         let mut r = div().flex().flex_col().gap_1().child(
             div()
                 .flex()
@@ -194,6 +232,7 @@ fn draw_prefixes(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView
 
 fn store_prefixes(view: &SettingsView, s: &mut Settings, errors: &mut Errors, cx: &App) {
     let rows: Vec<ExternalPrefix> = view
+        .tickets
         .rows
         .iter()
         .map(|r| ExternalPrefix {

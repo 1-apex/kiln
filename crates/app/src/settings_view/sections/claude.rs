@@ -7,8 +7,9 @@ use gpui::{
     prelude::*,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::Input;
+use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme, Disableable};
+use kiln_core::Settings;
 use kiln_core::accounts;
 use kiln_core::git::repo_info;
 use kiln_core::kit::{AgentUse, KitFor, Whose, agents_in_use};
@@ -51,6 +52,39 @@ fn agent_line(agent: &AgentUse) -> (String, usize) {
     (line, path_at)
 }
 
+pub(in crate::settings_view) struct State {
+    pub(in crate::settings_view) agent: Entity<InputState>,
+    pub(in crate::settings_view) browser_command: Entity<InputState>,
+    claude_scrollback: bool,
+    no_comment_repos: Vec<PathBuf>,
+    /// Folders still being looked up in git; saving waits for them.
+    pub(in crate::settings_view) checking_repos: usize,
+    agents_in_use: Option<(PathBuf, Vec<AgentUse>)>,
+}
+
+impl State {
+    pub(in crate::settings_view) fn new(
+        s: &Settings,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Self {
+        let agent_value = s.agent_command.clone();
+        let browser_value = s.playwright_mcp_command.clone();
+        Self {
+            agent: cx.new(|cx| InputState::new(window, cx).default_value(agent_value)),
+            browser_command: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(browser_value)
+                    .placeholder("Off")
+            }),
+            claude_scrollback: s.claude_scrollback,
+            no_comment_repos: s.no_comment_repos.clone(),
+            checking_repos: 0,
+            agents_in_use: None,
+        }
+    }
+}
+
 impl SettingsView {
     pub(in crate::settings_view) fn find_agents(
         &mut self,
@@ -83,7 +117,7 @@ impl SettingsView {
         cx.spawn(async move |this, cx| {
             let found = found.await;
             let _ = this.update(cx, |this, cx| {
-                this.agents_in_use = Some((folder, found));
+                this.claude.agents_in_use = Some((folder, found));
                 cx.notify();
             });
         })
@@ -92,7 +126,7 @@ impl SettingsView {
 
     fn agents_list(&self, cx: &mut Context<Self>) -> Div {
         let list = div().flex().flex_col().gap(space::XS).min_w_0();
-        let Some((folder, agents)) = &self.agents_in_use else {
+        let Some((folder, agents)) = &self.claude.agents_in_use else {
             return list;
         };
         let muted = HighlightStyle {
@@ -108,13 +142,14 @@ impl SettingsView {
     }
 
     pub fn set_claude_scrollback(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.claude_scrollback = on;
+        self.claude.claude_scrollback = on;
         cx.notify();
     }
 
     pub fn set_agent_command(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         let value = value.to_string();
-        self.agent
+        self.claude
+            .agent
             .update(cx, |s, cx| s.set_value(value, window, cx));
     }
 
@@ -147,12 +182,12 @@ impl SettingsView {
     /// Lists the main checkout of the repository holding `folder`, asking git off the UI thread.
     pub fn add_repo(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
         self.errors.remove(REPOS);
-        self.checking_repos += 1;
+        self.claude.checking_repos += 1;
         let lookup = cx.background_spawn(async move { main_checkout_of(&folder) });
         cx.spawn(async move |this, cx| {
             let found = lookup.await;
             let _ = this.update(cx, |this, cx| {
-                this.checking_repos -= 1;
+                this.claude.checking_repos -= 1;
                 match found {
                     Ok(repo) => this.list_repo(repo),
                     Err(reason) => this.repo_error(reason),
@@ -165,12 +200,12 @@ impl SettingsView {
     }
 
     fn list_repo(&mut self, repo: PathBuf) {
-        if self.no_comment_repos.contains(&repo) {
+        if self.claude.no_comment_repos.contains(&repo) {
             self.repo_error(format!("{} is already listed", repo.display()));
-        } else if self.no_comment_repos.len() >= MAX_NO_COMMENT_REPOS {
+        } else if self.claude.no_comment_repos.len() >= MAX_NO_COMMENT_REPOS {
             self.repo_error(format!("At most {MAX_NO_COMMENT_REPOS} repositories"));
         } else {
-            self.no_comment_repos.push(repo);
+            self.claude.no_comment_repos.push(repo);
         }
     }
 
@@ -179,8 +214,8 @@ impl SettingsView {
     }
 
     pub fn remove_repo(&mut self, i: usize, cx: &mut Context<Self>) {
-        if i < self.no_comment_repos.len() {
-            self.no_comment_repos.remove(i);
+        if i < self.claude.no_comment_repos.len() {
+            self.claude.no_comment_repos.remove(i);
         }
         self.errors.remove(REPOS);
         cx.notify();
@@ -188,22 +223,26 @@ impl SettingsView {
 
     #[cfg(test)]
     pub fn agent_lines(&self) -> Vec<String> {
-        let found = self.agents_in_use.iter().flat_map(|(_, agents)| agents);
+        let found = self
+            .claude
+            .agents_in_use
+            .iter()
+            .flat_map(|(_, agents)| agents);
         found.map(|agent| agent_line(agent).0).collect()
     }
 
     #[cfg(test)]
     pub fn repos(&self) -> (&[PathBuf], Option<&str>, bool) {
         (
-            &self.no_comment_repos,
+            &self.claude.no_comment_repos,
             self.err(REPOS),
-            self.checking_repos == 0,
+            self.claude.checking_repos == 0,
         )
     }
 
     fn repos_list(&self, cx: &mut Context<Self>) -> Div {
         let mut list = div().flex().flex_col().gap_2();
-        for (i, repo) in self.no_comment_repos.iter().enumerate() {
+        for (i, repo) in self.claude.no_comment_repos.iter().enumerate() {
             list = list.child(
                 div()
                     .flex()
@@ -227,7 +266,7 @@ impl SettingsView {
                     ),
             );
         }
-        let left_out = comment_repos_left_out(&self.no_comment_repos);
+        let left_out = comment_repos_left_out(&self.claude.no_comment_repos);
         if left_out > 0 {
             list = list.child(error_text(
                 &format!(
@@ -241,7 +280,7 @@ impl SettingsView {
             div().child(
                 Button::new("add-repo")
                     .label("Add repository\u{2026}")
-                    .disabled(self.checking_repos > 0)
+                    .disabled(self.claude.checking_repos > 0)
                     .on_click(cx.listener(|this, _, window, cx| this.pick_repo(window, cx))),
             ),
         );
@@ -260,9 +299,9 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             changes: Part::Terminal,
             control: Some(Control {
                 labelled: false,
-                draw: |view, _, _| div().child(Input::new(&view.agent)),
+                draw: |view, _, _| div().child(Input::new(&view.claude.agent)),
                 store: |view, s, _, cx| {
-                    s.agent_command = view.agent.read(cx).value().trim().to_string();
+                    s.agent_command = view.claude.agent.read(cx).value().trim().to_string();
                 },
                 reset: Some(|view, s, window, cx| {
                     view.set_agent_command(&s.agent_command, window, cx);
@@ -281,13 +320,13 @@ pub(in crate::settings_view) const SECTION: Section = Section {
                 draw: |view, row, cx| {
                     switch(
                         row,
-                        view.claude_scrollback,
+                        view.claude.claude_scrollback,
                         true,
                         cx,
                         SettingsView::set_claude_scrollback,
                     )
                 },
-                store: |view, s, _, _| s.claude_scrollback = view.claude_scrollback,
+                store: |view, s, _, _| s.claude_scrollback = view.claude.claude_scrollback,
                 reset: Some(|view, s, _, cx| view.set_claude_scrollback(s.claude_scrollback, cx)),
             }),
         },
@@ -301,9 +340,9 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             control: Some(Control {
                 labelled: false,
                 draw: |view, _, cx| view.repos_list(cx),
-                store: |view, s, _, _| s.no_comment_repos = view.no_comment_repos.clone(),
+                store: |view, s, _, _| s.no_comment_repos = view.claude.no_comment_repos.clone(),
                 reset: Some(|view, s, _, cx| {
-                    view.no_comment_repos = s.no_comment_repos.clone();
+                    view.claude.no_comment_repos = s.no_comment_repos.clone();
                     view.errors.remove(REPOS);
                     cx.notify();
                 }),
@@ -318,14 +357,20 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             changes: Part::Text,
             control: Some(Control {
                 labelled: false,
-                draw: |view, _, _| div().child(Input::new(&view.browser_command)),
+                draw: |view, _, _| div().child(Input::new(&view.claude.browser_command)),
                 store: |view, s, _, cx| {
-                    s.playwright_mcp_command =
-                        view.browser_command.read(cx).value().trim().to_string();
+                    s.playwright_mcp_command = view
+                        .claude
+                        .browser_command
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .to_string();
                 },
                 reset: Some(|view, s, window, cx| {
                     let value = s.playwright_mcp_command.clone();
-                    view.browser_command
+                    view.claude
+                        .browser_command
                         .update(cx, |i, cx| i.set_value(value, window, cx));
                 }),
             }),

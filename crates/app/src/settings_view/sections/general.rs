@@ -2,16 +2,47 @@
 
 use std::path::PathBuf;
 
-use gpui::{App, Context, Div, PathPromptOptions, SharedString, Window, div, prelude::*};
+use gpui::{App, Context, Div, Entity, PathPromptOptions, SharedString, Window, div, prelude::*};
 use gpui_component::Selectable;
 use gpui_component::button::Button;
-use gpui_component::input::Input;
+use gpui_component::input::{Input, InputState};
 use kiln_core::settings::ThemeChoice;
 use kiln_core::{Settings, Workspace};
 
 use crate::settings_view::registry::{Control, Errors, Part, Section, Setting};
 use crate::settings_view::{SettingsView, switch};
 use crate::ui::value_box;
+
+pub(in crate::settings_view) struct State {
+    workspace_path: Option<PathBuf>,
+    /// Prefix of the open Workspace (read-only here).
+    workspace_prefix: String,
+    pub(in crate::settings_view) editor_command: Entity<InputState>,
+    theme: ThemeChoice,
+    keep_awake: bool,
+}
+
+impl State {
+    pub(in crate::settings_view) fn new(
+        s: &Settings,
+        workspace_prefix: String,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Self {
+        let editor_value = s.editor_command.clone();
+        Self {
+            workspace_path: s.workspace_path.clone(),
+            workspace_prefix,
+            editor_command: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(editor_value)
+                    .placeholder("Default: the system's application for the file")
+            }),
+            theme: s.theme,
+            keep_awake: s.keep_awake,
+        }
+    }
+}
 
 impl SettingsView {
     fn change_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -45,8 +76,8 @@ impl SettingsView {
     pub fn set_workspace(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         match Workspace::open(&path) {
             Ok(ws) => {
-                self.workspace_prefix = ws.prefix().to_string();
-                self.workspace_path = Some(path);
+                self.general.workspace_prefix = ws.prefix().to_string();
+                self.general.workspace_path = Some(path);
                 self.errors.remove("workspace_path");
             }
             Err(e) => {
@@ -63,12 +94,12 @@ impl SettingsView {
     }
 
     pub fn set_keep_awake(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.keep_awake = on;
+        self.general.keep_awake = on;
         cx.notify();
     }
 
     pub fn set_theme(&mut self, theme: ThemeChoice, cx: &mut Context<Self>) {
-        self.theme = theme;
+        self.general.theme = theme;
         cx.notify();
     }
 }
@@ -84,7 +115,7 @@ fn draw_theme(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView>) 
         row.child(
             Button::new(SharedString::from(format!("theme-{label}")))
                 .label(label)
-                .selected(view.theme == value)
+                .selected(view.general.theme == value)
                 .on_click(cx.listener(move |this, _, _, cx| this.set_theme(value, cx))),
         )
     })
@@ -115,7 +146,9 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             changes: Part::Text,
             control: Some(Control {
                 labelled: false,
-                draw: |view, _, cx| div().child(value_box(view.workspace_prefix.clone(), cx)),
+                draw: |view, _, cx| {
+                    div().child(value_box(view.general.workspace_prefix.clone(), cx))
+                },
                 store: |_, _, _, _| {},
                 reset: None,
             }),
@@ -130,7 +163,7 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             control: Some(Control {
                 labelled: false,
                 draw: draw_theme,
-                store: |view, s, _, _| s.theme = view.theme,
+                store: |view, s, _, _| s.theme = view.general.theme,
                 reset: Some(|view, s, _, cx| view.set_theme(s.theme, cx)),
             }),
         },
@@ -143,13 +176,20 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             changes: Part::Text,
             control: Some(Control {
                 labelled: false,
-                draw: |view, _, _| div().child(Input::new(&view.editor_command)),
+                draw: |view, _, _| div().child(Input::new(&view.general.editor_command)),
                 store: |view, s, _, cx| {
-                    s.editor_command = view.editor_command.read(cx).value().trim().to_string();
+                    s.editor_command = view
+                        .general
+                        .editor_command
+                        .read(cx)
+                        .value()
+                        .trim()
+                        .to_string();
                 },
                 reset: Some(|view, s, window, cx| {
                     let value = s.editor_command.clone();
-                    view.editor_command
+                    view.general
+                        .editor_command
                         .update(cx, |i, cx| i.set_value(value, window, cx));
                 }),
             }),
@@ -163,9 +203,15 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             control: Some(Control {
                 labelled: true,
                 draw: |view, row, cx| {
-                    switch(row, view.keep_awake, true, cx, SettingsView::set_keep_awake)
+                    switch(
+                        row,
+                        view.general.keep_awake,
+                        true,
+                        cx,
+                        SettingsView::set_keep_awake,
+                    )
                 },
-                store: |view, s, _, _| s.keep_awake = view.keep_awake,
+                store: |view, s, _, _| s.keep_awake = view.general.keep_awake,
                 reset: Some(|view, s, _, cx| view.set_keep_awake(s.keep_awake, cx)),
             }),
         },
@@ -174,6 +220,7 @@ pub(in crate::settings_view) const SECTION: Section = Section {
 
 fn draw_workspace(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView>) -> Div {
     let ws_path = view
+        .general
         .workspace_path
         .as_ref()
         .map_or("No Workspace".to_string(), |p| p.display().to_string());
@@ -189,8 +236,8 @@ fn draw_workspace(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsVie
 }
 
 fn store_workspace(view: &SettingsView, s: &mut Settings, errors: &mut Errors, _: &App) {
-    if view.workspace_path.is_none() {
+    if view.general.workspace_path.is_none() {
         errors.insert("workspace_path".into(), "Choose a Workspace".into());
     }
-    s.workspace_path = view.workspace_path.clone();
+    s.workspace_path = view.general.workspace_path.clone();
 }
