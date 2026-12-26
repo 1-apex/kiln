@@ -47,7 +47,7 @@ drop() {
     rm -rf "$tmp/job"
     mkdir -p "$tmp/job/target" "$tmp/job/spike/target"
     (cd "$tmp/job" && RUSTC_WRAPPER=$1 STATS=$2 COMPILED=${3:-5} ERRORS=${4:-0} KILN_SCCACHE_BEFORE='3 0' \
-        bash "$scripts/ci-drop-target.sh") > "$tmp/out" 2>&1
+        bash "$scripts/ci-drop-target.sh" "${@:5}") > "$tmp/out" 2>&1
     echo "exit=$? $(there "$tmp/job/target") $(there "$tmp/job/spike/target") warned=$(grep -c '^::warning::' "$tmp/out")"
 }
 
@@ -73,6 +73,11 @@ result "ci other wrapper" "$(drop true 0)" "exit=0 kept kept warned=1"
 result "ci no compile" "$(drop "$tmp/sccache" 0 3 0)" "exit=0 kept kept warned=1"
 result "ci cache errors" "$(drop "$tmp/sccache" 0 9 1)" "exit=0 kept kept warned=1"
 result "ci working cache" "$(drop "$tmp/sccache" 0)" "exit=0 gone gone warned=0"
+mkdir -p "$tmp/package-target"
+result "ci package folder, no compile" "$(drop "$tmp/sccache" 0 3 0 "$tmp/package-target") $(there "$tmp/package-target")" \
+    "exit=0 kept kept warned=1 kept"
+result "ci package folder, working cache" "$(drop "$tmp/sccache" 0 5 0 "$tmp/package-target") $(there "$tmp/package-target")" \
+    "exit=0 gone gone warned=0 gone"
 
 # The build machine's side, on this machine: Linux only.
 why=

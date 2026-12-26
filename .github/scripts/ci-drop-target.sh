@@ -36,5 +36,5 @@ now=$(counts) || keep "the sccache server does not answer"
 read -r compiled errors <<< "$now"
 [ "$compiled" -gt "$compiled_before" ] || keep "sccache ran no compile in this job, so it is not proven to work"
 [ "$errors" -le "$errors_before" ] || keep "sccache had cache errors in this job"
-rm -rf target spike/target
+rm -rf target spike/target "$@"
 echo "kiln: build output deleted; sccache ran $((compiled - compiled_before)) compiles without cache errors"
