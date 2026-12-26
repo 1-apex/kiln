@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     Bounds, Entity, KeyDownEvent, KeyUpEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -20,7 +21,7 @@ use super::sessions::{
     active, area, fake_claude, hook_beside_this_test, send, wait_agent, wait_greeting,
 };
 use super::settings::resize;
-use super::{Harness, ScreenKind};
+use super::{Harness, ScreenKind, TIMEOUT};
 use crate::cards_model::{CardFilter, PanelTarget};
 use crate::live_card::vitals_of;
 use crate::session_bar::Launch;
@@ -29,19 +30,30 @@ use crate::terminal_header::{PLACE_LINE, place_line};
 use crate::ticker::Ticker;
 use crate::tokens::space;
 
-/// A window `width` wide with a Claude Session whose statusline has reported.
-///
-/// At `tickets_enabled: binding != Binding::Scratch`: Without Tickets every Session reads as
-/// Scratch.
-///
-/// At `let now = …`: Times that round to the same words for the next minute.
 pub(super) fn claude_with_usage(
     name: &str,
     width: f32,
     binding: Binding,
 ) -> (Harness, Entity<Ticker>) {
+    claude_with_usage_within(name, width, binding, TIMEOUT)
+}
+
+/// A window `width` wide with a Claude Session whose statusline has reported, each wait taking up
+/// to `limit`.
+///
+/// At `tickets_enabled: binding != Binding::Scratch`: Without Tickets every Session reads as
+/// Scratch.
+///
+/// At `let now = …`: Times that round to the same words for the next minute.
+pub(super) fn claude_with_usage_within(
+    name: &str,
+    width: f32,
+    binding: Binding,
+    limit: Duration,
+) -> (Harness, Entity<Ticker>) {
     hook_beside_this_test();
     let mut h = Harness::sized(name, width);
+    h.limit = limit;
     h.open_workspace();
     let fake = fake_claude(&h);
     let area = area(&mut h);
