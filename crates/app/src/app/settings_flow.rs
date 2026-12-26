@@ -1,0 +1,258 @@
+use gpui::{Context, Window, prelude::*};
+use kiln_core::recent_folders::FolderChange;
+use kiln_core::{Settings, Workspace};
+
+use super::{AppView, ScreenKind};
+use crate::background;
+use crate::bar_menu::{self, MenuEntry};
+use crate::settings_view::{SettingsEvent, SettingsView};
+use crate::terminal_view::TerminalFontSize;
+
+impl AppView {
+    /// At `self._subs.truncate(1);`: Keep only the first subscription (first-run); replace any
+    /// settings one.
+    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ws) = &self.workspace else { return };
+        if self.screen == ScreenKind::Settings {
+            return;
+        }
+        let (dirs, settings, prefix) = (
+            self.dirs.clone(),
+            self.settings.clone(),
+            ws.prefix().to_string(),
+        );
+        let view = cx.new(|cx| SettingsView::new(dirs, settings, prefix, window, cx));
+        if let Some(area) = &self.terminals {
+            view.update(cx, |v, cx| v.watch_sessions(area, cx));
+        }
+        let sub = cx.subscribe_in(
+            &view,
+            window,
+            |this, _, ev: &SettingsEvent, window, cx| match ev {
+                SettingsEvent::Saved(s) => this.settings_saved((**s).clone(), window, cx),
+                SettingsEvent::Cancelled => this.close_settings(cx),
+                SettingsEvent::AccountsChanged {
+                    accounts,
+                    folder_accounts,
+                    first_account_name,
+                } => {
+                    this.settings
+                        .first_account_name
+                        .clone_from(first_account_name);
+                    this.accounts_changed(accounts.clone(), folder_accounts.clone(), cx);
+                }
+            },
+        );
+        self._subs.truncate(1);
+        self._subs.push(sub);
+        self.settings_view = Some(view);
+        self.screen = ScreenKind::Settings;
+        cx.notify();
+    }
+
+    /// At `if self.workspace.as_ref().map(Workspace::root) …`: Re-open the Workspace when the path
+    /// changed; fall back to the old one on failure.
+    ///
+    /// At `let muted = self.settings.muted;`: The page's copy may be from before the bell was
+    /// pressed.
+    ///
+    /// At `cx.set_global(TerminalFontSize(self.settings.termi …`: Every open terminal measures its
+    /// cells again on its next paint; scrollback stays.
+    pub(super) fn settings_saved(
+        &mut self,
+        saved: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_settings(saved, window, cx);
+        self.close_settings(cx);
+    }
+
+    fn apply_settings(&mut self, saved: Settings, window: &mut Window, cx: &mut Context<Self>) {
+        if self.workspace.as_ref().map(Workspace::root) != saved.workspace_path.as_deref()
+            && let Some(path) = &saved.workspace_path
+            && let Ok(ws) = Workspace::open(path)
+        {
+            self.workspace = Some(ws);
+        }
+        let muted = self.settings.muted;
+        let stale = saved.muted != muted;
+        if saved.theme != self.settings.theme {
+            crate::tokens::apply_theme(saved.theme, cx);
+        }
+        self.settings = Settings { muted, ..saved };
+        crate::phone::sync(&self.dirs, &mut self.settings, cx);
+        if stale {
+            self.save_muted(cx);
+        }
+        cx.set_global(TerminalFontSize(self.settings.terminal_font_size));
+        crate::terminal_area::apply_shortcuts(cx, &self.settings.shortcuts);
+        cx.refresh_windows();
+        self.ensure_sidebar(window, cx);
+        if let Some(s) = &self.sidebar {
+            let days = self.settings.done_retention_days;
+            s.update(cx, |s, cx| {
+                s.set_retention_days(days, cx);
+                s.refresh_ghost(cx);
+            });
+        }
+        if let (Some(area), Some(ws)) = (&self.terminals, &self.workspace) {
+            let (root, ws, settings) = (ws.root().to_path_buf(), ws.clone(), self.settings.clone());
+            area.update(cx, |a, _| {
+                a.set_cwd(root);
+                a.set_context(ws, settings);
+            });
+        }
+    }
+
+    /// Takes up accounts the Settings page has written.
+    fn accounts_changed(
+        &mut self,
+        accounts: Vec<kiln_core::settings::Account>,
+        folder_accounts: std::collections::BTreeMap<String, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.accounts = accounts;
+        self.settings.folder_accounts = folder_accounts;
+        if let (Some(area), Some(ws)) = (&self.terminals, &self.workspace) {
+            let (ws, settings) = (ws.clone(), self.settings.clone());
+            area.update(cx, |a, _| a.set_context(ws, settings));
+        }
+    }
+
+    pub(crate) fn choose_bar_entry(
+        &mut self,
+        entry: MenuEntry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let MenuEntry::Open { row, .. } = entry {
+            cx.defer(|cx| background::show(cx).detach());
+            self.open_settings(window, cx);
+            if let Some(page) = &self.settings_view {
+                page.update(cx, |p, cx| p.open_section_of(row, window, cx));
+            }
+            return;
+        }
+        let before = self.settings.clone();
+        self.change_settings(|s| bar_menu::apply(&entry, s), window, cx);
+        if self.settings != before
+            && let Some(page) = &self.settings_view
+        {
+            page.update(cx, |p, cx| p.take_bar_choice(&entry, &self.settings, cx));
+        }
+        if let Some(area) = &self.terminals {
+            area.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    pub(crate) fn change_settings(
+        &mut self,
+        f: impl FnOnce(&mut Settings),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let saved = Settings::load_from(&self.dirs).and_then(|mut settings| {
+            f(&mut settings);
+            settings.save_to(&self.dirs)?;
+            Ok(settings)
+        });
+        match saved {
+            Ok(settings) => {
+                let _ = kiln_core::savings::observe(&self.dirs, &settings);
+                self.apply_settings(settings, window, cx);
+            }
+            Err(e) => {
+                if let Some(area) = &self.terminals {
+                    let message = format!("Could not save settings: {e}");
+                    area.update(cx, |a, cx| a.set_notice(message, cx));
+                }
+            }
+        }
+    }
+
+    /// The settings the app goes by.
+    #[cfg(test)]
+    pub fn settings_for_test(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Whether the title bar's bell has Kiln muted.
+    #[cfg(test)]
+    pub fn muted(&self) -> bool {
+        self.settings.muted
+    }
+
+    /// Mutes or unmutes sounds and desktop notifications, kept over a restart.
+    pub fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        self.settings.muted = !self.settings.muted;
+        if let (Some(area), Some(ws)) = (&self.terminals, &self.workspace) {
+            let (ws, settings) = (ws.clone(), self.settings.clone());
+            area.update(cx, |a, _| a.set_context(ws, settings));
+        }
+        self.save_muted(cx);
+        cx.notify();
+    }
+
+    /// Writes a change of the start box into the settings file as it is by then, like
+    /// [`Self::save_muted`].
+    pub(super) fn save_folders(&mut self, change: FolderChange, cx: &mut Context<Self>) {
+        change.apply(&mut self.settings);
+        let Some(turn) = self.writes.begin("folders", &format!("{change:?}")) else {
+            return;
+        };
+        let id = turn.id;
+        let dirs = self.dirs.clone();
+        let job = cx.background_spawn(turn.run(move || {
+            let mut settings = Settings::load_from(&dirs)?;
+            change.apply(&mut settings);
+            settings.save_to(&dirs)
+        }));
+        cx.spawn(async move |this, cx| {
+            let saved = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.writes.finish(id);
+                if let (Err(e), Some(area)) = (saved, &this.terminals) {
+                    let message = format!("Could not save the folder: {e}");
+                    area.update(cx, |a, cx| a.set_notice(message, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Writes `muted` alone into the settings file as it is by then, so that nothing saved by
+    /// the Settings page or the CLI is lost.
+    fn save_muted(&mut self, cx: &mut Context<Self>) {
+        let muted = self.settings.muted;
+        let op = if muted { "mute" } else { "unmute" };
+        let Some(turn) = self.writes.begin("muted", op) else {
+            return;
+        };
+        let id = turn.id;
+        let dirs = self.dirs.clone();
+        let job = cx.background_spawn(turn.run(move || {
+            let mut settings = Settings::load_from(&dirs)?;
+            settings.muted = muted;
+            settings.save_to(&dirs)
+        }));
+        cx.spawn(async move |this, cx| {
+            let saved = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.writes.finish(id);
+                if let (Err(e), Some(area)) = (saved, &this.terminals) {
+                    let message = format!("Could not save the mute setting: {e}");
+                    area.update(cx, |a, cx| a.set_notice(message, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn close_settings(&mut self, cx: &mut Context<Self>) {
+        self.settings_view = None;
+        self._subs.truncate(1);
+        self.screen = ScreenKind::Main;
+        cx.notify();
+    }
+}
