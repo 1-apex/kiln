@@ -6,6 +6,7 @@
 set -u
 
 wrapper=${RUSTC_WRAPPER:-}
+kept="target/ spike/target/${*:+ $*}"
 
 counts() {
     local stats
@@ -17,7 +18,7 @@ counts() {
 }
 
 keep() {
-    echo "::warning::target/ is kept, this build is not ephemeral: $1"
+    echo "::warning::kept, this build is not ephemeral ($kept): $1"
     exit 0
 }
 
@@ -37,4 +38,22 @@ read -r compiled errors <<< "$now"
 [ "$compiled" -gt "$compiled_before" ] || keep "sccache ran no compile in this job, so it is not proven to work"
 [ "$errors" -le "$errors_before" ] || keep "sccache had cache errors in this job"
 rm -rf target spike/target
-echo "kiln: build output deleted; sccache ran $((compiled - compiled_before)) compiles without cache errors"
+deleted="target/ spike/target/"
+for folder in "$@"; do
+    resolved=
+    [ -z "$folder" ] || resolved=$(cd -- "$folder" 2> /dev/null && pwd -P)
+    case ${resolved##*/} in
+        package-target | target) ;;
+        *)
+            echo "::warning::$folder is skipped: only an existing package-target or target folder is emptied"
+            continue
+            ;;
+    esac
+    find "$resolved" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    if left=$(ls -A "$resolved") && [ -z "$left" ]; then
+        deleted="$deleted, the contents of $folder"
+    else
+        echo "::warning::$folder could not be emptied, files remain in it"
+    fi
+done
+echo "kiln: build output deleted ($deleted); sccache ran $((compiled - compiled_before)) compiles without cache errors"

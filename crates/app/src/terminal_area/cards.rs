@@ -446,6 +446,7 @@ impl TerminalArea {
                 a.card_state.card_writes.finish(write);
                 match result {
                     Ok(done) => {
+                        a.card_writes_done += 1;
                         if let Some(c) = a.cards.iter_mut().find(|c| c.id == done.id) {
                             c.put_aside = done.put_aside;
                         }
@@ -537,6 +538,7 @@ impl TerminalArea {
                     Ok((done, deliveries)) => {
                         let accepted =
                             option == "accept" && kiln_core::review::cards::is_finding(&done);
+                        a.card_writes_done += 1;
                         if let Some(c) = a.cards.iter_mut().find(|c| c.id == id) {
                             c.meta = done.meta.clone();
                             c.resolved = done.resolved.clone();
@@ -630,6 +632,7 @@ impl TerminalArea {
                             Some(note) if done.is_open() => Some(note),
                             _ => None,
                         };
+                        a.card_writes_done += 1;
                         if let Some(c) = a.cards.iter_mut().find(|c| c.id == id) {
                             *c = done;
                         }
@@ -662,6 +665,7 @@ impl TerminalArea {
             let _ = this.update(cx, |a, cx| {
                 let _ = tx.send(result.map(|done| {
                     let resolved = !done.is_open();
+                    a.card_writes_done += 1;
                     if let Some(c) = a.cards.iter_mut().find(|c| c.id == done.id)
                         && (c.is_open() || resolved)
                     {
