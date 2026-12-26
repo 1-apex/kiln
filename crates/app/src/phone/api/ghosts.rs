@@ -1,11 +1,12 @@
 use kiln_core::ghost::director::{load_runs, request_stop};
-use kiln_core::ticket::{Ticket, is_agent_ready, request_agent_ready};
+use kiln_core::ticket::{Ticket, ghost_state, is_agent_ready, request_agent_ready};
 use serde_json::{Value, json};
 
 use super::reply::{Reply, missing, ok, refuse, still_working, unavailable};
 use super::{APP_TIME, GITHUB_TIME, act, logged, record, view};
 use crate::phone::Hub;
 use crate::phone::pair::Device;
+use crate::phone::redact::Roots;
 use crate::terminal_area::PhoneView;
 
 pub(super) fn stop_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply> {
@@ -94,6 +95,42 @@ pub(super) fn start_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Rep
 /// named their Workspace counts as one of it.
 pub(super) fn of_workspace(run: &str, open: &str) -> bool {
     run.is_empty() || run == open
+}
+
+pub(super) fn ghosts_section(view: &PhoneView, roots: &Roots) -> Option<Value> {
+    if let Ok(runs) = load_runs(&view.dirs) {
+        let ghosts: Vec<Value> = runs
+            .iter()
+            .filter(|r| of_workspace(&r.workspace, &view.workspace))
+            .map(|r| {
+                let pr = r.pr.as_deref().map(|pr| {
+                    if pr.starts_with("https://") {
+                        pr.to_owned()
+                    } else {
+                        roots.scrub(pr, &[])
+                    }
+                });
+                let file = view.ws.tickets_dir().join(format!("{}.md", r.ticket));
+                let allowed = Ticket::read(&file)
+                    .is_ok_and(|t| ghost_state(&view.dirs, &view.ws, &t).allowed);
+                json!({
+                    "allowed": allowed,
+                    "ticket": r.ticket,
+                    "title": roots.scrub(&r.title, &[]),
+                    "stage": r.stage().name(),
+                    "label": r.stage().label(),
+                    "running": r.running,
+                    "stopped": r.stopped,
+                    "failed": r.failed,
+                    "tokens": r.tokens.values().sum::<u64>(),
+                    "cards": r.cards,
+                    "pr": pr,
+                })
+            })
+            .collect();
+        return Some(Value::from(ghosts));
+    }
+    None
 }
 
 #[cfg(test)]

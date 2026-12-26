@@ -2,7 +2,8 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kiln_core::cards::{
-    ANSWERED_FROM, Card, CardOption, CardStore, DECISION_META, DECLINE, OTHER, visible_cards,
+    ANSWERED_FROM, Card, CardOption, CardStore, DECISION_META, DECLINE, OTHER, counts,
+    visible_cards,
 };
 use kiln_core::events::format_ts;
 use kiln_core::ghost::{self, is_permission_request};
@@ -285,6 +286,22 @@ pub(super) fn card_json(card: &Card, roots: &Roots) -> Value {
         "pr": pr,
         "result": result,
     })
+}
+
+pub(super) fn cards_section(view: &PhoneView, roots: &Roots) -> Option<Value> {
+    if let Ok(log) = CardStore::new(view.dirs.cards_file()).load() {
+        let open = log
+            .cards
+            .into_iter()
+            .filter(|c| counts(c) && c.workspace == view.workspace)
+            .collect();
+        let cards: Vec<Value> = visible_cards(open, view.tickets)
+            .iter()
+            .map(|c| card_json(c, roots))
+            .collect();
+        return Some(Value::from(cards));
+    }
+    None
 }
 
 #[cfg(test)]

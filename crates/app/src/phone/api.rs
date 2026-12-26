@@ -15,22 +15,19 @@ use std::time::Duration;
 
 use gpui::{App, Context, Entity};
 use kiln_core::Dirs;
-use kiln_core::cards::{Card, CardStore, counts, visible_cards};
+use kiln_core::cards::Card;
 use kiln_core::events::{append_line, format_ts};
-use kiln_core::ghost::director::load_runs;
-use kiln_core::ticket::{Ticket, ghost_state};
 use kiln_core::time::OffsetDateTime;
-use kiln_core::todo;
 use kiln_core::usage::Limit;
 use serde_json::{Value, json};
 
 pub use self::cards::Confirms;
-use self::cards::{answer, card_json, put_aside};
-use self::ghosts::{allow_ghost, of_workspace, start_ghost, stop_ghost};
+use self::cards::{answer, cards_section, put_aside};
+use self::ghosts::{allow_ghost, ghosts_section, start_ghost, stop_ghost};
 pub use self::reply::Reply;
 use self::reply::{busy, missing, ok, refuse, send, still_working, unavailable};
 use self::results::picture;
-use self::todos::{add_todo, tick_todo};
+use self::todos::{add_todo, tick_todo, todos_section};
 use crate::phone::Hub;
 use crate::phone::pair::Device;
 use crate::phone::push::{Subscription, Vapid};
@@ -178,50 +175,21 @@ fn limit_json(limit: Option<Limit>) -> Value {
 pub fn sections(view: &PhoneView) -> Vec<(&'static str, Value)> {
     let mut all = Vec::new();
     let roots = Roots::of(view);
-    if let Ok(log) = CardStore::new(view.dirs.cards_file()).load() {
-        let open = log
-            .cards
-            .into_iter()
-            .filter(|c| counts(c) && c.workspace == view.workspace)
-            .collect();
-        let cards: Vec<Value> = visible_cards(open, view.tickets)
-            .iter()
-            .map(|c| card_json(c, &roots))
-            .collect();
-        all.push(("cards", Value::from(cards)));
+    if let Some(cards) = cards_section(view, &roots) {
+        all.push(("cards", cards));
     }
-    if let Ok(runs) = load_runs(&view.dirs) {
-        let ghosts: Vec<Value> = runs
-            .iter()
-            .filter(|r| of_workspace(&r.workspace, &view.workspace))
-            .map(|r| {
-                let pr = r.pr.as_deref().map(|pr| {
-                    if pr.starts_with("https://") {
-                        pr.to_owned()
-                    } else {
-                        roots.scrub(pr, &[])
-                    }
-                });
-                let file = view.ws.tickets_dir().join(format!("{}.md", r.ticket));
-                let allowed = Ticket::read(&file)
-                    .is_ok_and(|t| ghost_state(&view.dirs, &view.ws, &t).allowed);
-                json!({
-                    "allowed": allowed,
-                    "ticket": r.ticket,
-                    "title": roots.scrub(&r.title, &[]),
-                    "stage": r.stage().name(),
-                    "label": r.stage().label(),
-                    "running": r.running,
-                    "stopped": r.stopped,
-                    "failed": r.failed,
-                    "tokens": r.tokens.values().sum::<u64>(),
-                    "cards": r.cards,
-                    "pr": pr,
-                })
-            })
-            .collect();
-        all.push(("ghosts", Value::from(ghosts)));
+    if let Some(ghosts) = ghosts_section(view, &roots) {
+        all.push(("ghosts", ghosts));
     }
+    all.push(("sessions", sessions_section(view, &roots)));
+    if let Some(todos) = todos_section(view) {
+        all.push(("todos", todos));
+    }
+    all.push(("usage", usage_section(view, &roots)));
+    all
+}
+
+fn sessions_section(view: &PhoneView, roots: &Roots) -> Value {
     let waiting: Vec<Value> = view
         .waiting
         .iter()
@@ -231,15 +199,10 @@ pub fn sections(view: &PhoneView) -> Vec<(&'static str, Value)> {
             json!({ "session": w.session, "label": label, "asks": asks })
         })
         .collect();
-    all.push(("sessions", Value::from(waiting)));
-    if let Ok(doc) = todo::load(&view.ws) {
-        let todos: Vec<Value> = doc
-            .open()
-            .iter()
-            .map(|i| json!({ "text": i.key.text, "nth": i.key.nth, "band": i.band.title() }))
-            .collect();
-        all.push(("todos", Value::from(todos)));
-    }
+    Value::from(waiting)
+}
+
+fn usage_section(view: &PhoneView, roots: &Roots) -> Value {
     let usage: Vec<Value> = view
         .limits
         .iter()
@@ -252,8 +215,7 @@ pub fn sections(view: &PhoneView) -> Vec<(&'static str, Value)> {
             })
         })
         .collect();
-    all.push(("usage", Value::from(usage)));
-    all
+    Value::from(usage)
 }
 
 /// Notifies this phone at the address its browser was given.
@@ -270,21 +232,25 @@ fn subscribe(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply> {
 
 fn get(hub: &Hub, parts: &[&str]) -> Result<Reply, Reply> {
     match parts {
-        ["state"] => {
-            let all: serde_json::Map<String, Value> = sections(&view(hub)?)
-                .into_iter()
-                .map(|(name, value)| (name.to_owned(), value))
-                .collect();
-            Ok(ok(&Value::Object(all)))
-        }
+        ["state"] => state_reply(hub),
         ["cards", id, "picture", slot] => picture(hub, id, slot),
-        ["push"] => {
-            let path = hub.pairing().vapid_path();
-            let vapid = Vapid::load(&path).map_err(|_| unavailable())?;
-            Ok(ok(&json!({ "key": vapid.public() })))
-        }
+        ["push"] => push_key(hub),
         _ => Err(missing()),
     }
+}
+
+fn state_reply(hub: &Hub) -> Result<Reply, Reply> {
+    let all: serde_json::Map<String, Value> = sections(&view(hub)?)
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value))
+        .collect();
+    Ok(ok(&Value::Object(all)))
+}
+
+fn push_key(hub: &Hub) -> Result<Reply, Reply> {
+    let path = hub.pairing().vapid_path();
+    let vapid = Vapid::load(&path).map_err(|_| unavailable())?;
+    Ok(ok(&json!({ "key": vapid.public() })))
 }
 
 fn post(hub: &Hub, phone: &Device, parts: &[&str], body: &Value) -> Result<Reply, Reply> {
