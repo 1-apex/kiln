@@ -1,0 +1,324 @@
+use gpui::{App, Context, Div, Window, div, prelude::*, px};
+use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::{ActiveTheme, Disableable};
+use kiln_core::Settings;
+use kiln_core::validate::validate_settings;
+
+use super::registry::{self, Control, Errors, Setting, row_of};
+use super::sections::{self, REPOS};
+use super::{ROW_WIDTH, SettingsEvent, SettingsView, take_name};
+use crate::background::QuitKiln;
+use crate::bar_menu::{BarItem, MenuEntry, Toggle};
+use crate::motion::wipe_in;
+use crate::tokens::{HIT_TARGET, space, text};
+use crate::top_bar::name_of;
+use crate::ui::error_text;
+
+impl SettingsView {
+    pub(crate) fn take_bar_choice(
+        &mut self,
+        entry: &MenuEntry,
+        saved: &Settings,
+        cx: &mut Context<Self>,
+    ) {
+        match entry {
+            MenuEntry::Hide(item) | MenuEntry::Show { item, .. } => match *item {
+                BarItem::Top(item) => {
+                    for list in [
+                        &mut self.top_hidden,
+                        &mut self.settings.top_bar.hidden,
+                        &mut self.baseline.top_bar.hidden,
+                    ] {
+                        take_name(list, &saved.top_bar.hidden, name_of(item));
+                        *list = sections::layout::in_top_order(std::mem::take(list));
+                    }
+                }
+                BarItem::Status(name) => {
+                    for list in [
+                        &mut self.status_hidden,
+                        &mut self.settings.status_bar_hidden,
+                        &mut self.baseline.status_bar_hidden,
+                    ] {
+                        take_name(list, &saved.status_bar_hidden, name);
+                        *list = sections::status_bar::in_order(std::mem::take(list));
+                    }
+                }
+            },
+            MenuEntry::Toggle { setting, .. } => match setting {
+                Toggle::Ghosts => {
+                    self.ghosts.on = saved.ghosts.on;
+                    self.settings.ghosts.on = saved.ghosts.on;
+                    self.baseline.ghosts.on = saved.ghosts.on;
+                }
+                Toggle::Notifications => {
+                    self.notifications = saved.notifications;
+                    self.settings.notifications = saved.notifications;
+                    self.baseline.notifications = saved.notifications;
+                }
+                Toggle::Sounds => {
+                    self.sounds = saved.sounds;
+                    self.settings.sounds = saved.sounds;
+                    self.baseline.sounds = saved.sounds;
+                }
+                Toggle::ResultCards => {
+                    self.result_cards = saved.result_cards;
+                    self.settings.result_cards = saved.result_cards;
+                    self.baseline.result_cards = saved.result_cards;
+                }
+            },
+            MenuEntry::Open { .. } | MenuEntry::Separator => {}
+        }
+        cx.notify();
+    }
+
+    /// Validate and save atomically; emits `Saved` on success, shows inline errors otherwise.
+    pub fn save(&mut self, cx: &mut Context<Self>) {
+        self.errors.clear();
+        self.banner = None;
+        let mut s = self.settings.clone();
+        let mut errors = Errors::new();
+
+        for (_, control) in registry::shown() {
+            (control.store)(self, &mut s, &mut errors, cx);
+        }
+        for e in validate_settings(&s) {
+            match e.field {
+                "agent_command" | "done_retention_days" | "terminal_font_size" | REPOS => {
+                    errors.entry(e.field.into()).or_insert(e.message);
+                }
+                "id_prefix" => self.banner = Some(e.to_string()),
+                _ => {}
+            }
+        }
+        if let Some(why) = crate::terminal_area::missing_shell(&s.shell) {
+            errors.entry("shell".into()).or_insert(why);
+        }
+        self.errors = errors;
+
+        if self.errors.is_empty() && self.banner.is_none() {
+            // The start box writes these while the page is open; what the page itself changes
+            // in them is on disk already.
+            let disk = Settings::load_from(&self.dirs).ok();
+            if let Some(disk) = &disk {
+                s.pinned_folders.clone_from(&disk.pinned_folders);
+                s.folder_accounts.clone_from(&disk.folder_accounts);
+                s.first_account_name.clone_from(&disk.first_account_name);
+            }
+            match s.save_to(&self.dirs) {
+                Ok(()) => {
+                    let before = disk.as_ref().unwrap_or(&s);
+                    let _ = kiln_core::savings::observe_change(&self.dirs, before, &s);
+                    cx.emit(SettingsEvent::Saved(Box::new(s)));
+                }
+                Err(e) => self.banner = Some(format!("Could not save settings: {e}")),
+            }
+        } else {
+            self.asking = false;
+            self.reveal = self.first_error().map(|(row, _)| row.key);
+        }
+        cx.notify();
+    }
+
+    /// The first row in the order of the page that has an error, and the error.
+    pub(super) fn first_error(&self) -> Option<(&'static Setting, &str)> {
+        registry::shown().find_map(|(row, _)| {
+            let mut keys: Vec<&String> = self
+                .errors
+                .keys()
+                .filter(|k| row_of(k) == row.key)
+                .collect();
+            keys.sort();
+            keys.first().map(|k| (row, self.errors[*k].as_str()))
+        })
+    }
+
+    pub(super) fn err(&self, key: &str) -> Option<&str> {
+        self.errors.get(key).map(String::as_str)
+    }
+
+    /// What the footer says went wrong: the first error with the name of its setting.
+    pub fn footer_error(&self) -> Option<String> {
+        self.first_error()
+            .map(|(row, message)| format!("{}: {message}", row.name))
+            .or_else(|| self.banner.clone())
+    }
+
+    /// Whether the row shows something else than when the page opened.
+    pub(super) fn is_unsaved(&self, row: &Setting, control: &Control, cx: &App) -> bool {
+        let mut s = self.baseline.clone();
+        let mut errors = Errors::new();
+        (control.store)(self, &mut s, &mut errors, cx);
+        s != self.baseline || self.baseline_errors.get(row.key) != Some(&errors)
+    }
+
+    pub(super) fn unsaved(&self, cx: &App) -> usize {
+        registry::shown()
+            .filter(|(row, control)| self.is_unsaved(row, control, cx))
+            .count()
+    }
+
+    /// Whether the row shows something else than the default.
+    pub(super) fn differs_from_default(&self, control: &Control, cx: &App) -> bool {
+        let default = Settings::default();
+        let mut s = default.clone();
+        let mut errors = Errors::new();
+        (control.store)(self, &mut s, &mut errors, cx);
+        s != default || !errors.is_empty()
+    }
+
+    pub fn reset(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(reset) = registry::shown()
+            .find(|(row, _)| row.key == key)
+            .and_then(|(_, control)| control.reset)
+        else {
+            return;
+        };
+        self.keep_row_focus(key, window, cx);
+        self.errors.retain(|k, _| row_of(k) != key);
+        reset(self, &Settings::default(), window, cx);
+        cx.notify();
+    }
+
+    /// Saves unless a folder is still being looked up in git.
+    pub(super) fn request_save(&mut self, cx: &mut Context<Self>) {
+        if self.checking_repos == 0 {
+            self.save(cx);
+        }
+    }
+
+    /// Closes the page, asking first in the footer when something is unsaved.
+    pub(super) fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.unsaved(cx) == 0 {
+            cx.emit(SettingsEvent::Cancelled);
+        } else {
+            self.asking = true;
+            window.focus(&self.keep_editing, cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn stop_asking(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.asking = false;
+        self.focus_search(window, cx);
+        cx.notify();
+    }
+
+    /// Esc: takes back the question, else empties the search, else closes.
+    pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asking {
+            self.stop_asking(window, cx);
+        } else if !self.search.read(cx).value().is_empty() {
+            self.clear_search(window, cx);
+            self.focus_search(window, cx);
+        } else {
+            self.request_close(window, cx);
+        }
+    }
+
+    /// Names each value of the settings file that was refused.
+    pub fn refused_notice(&self) -> Option<String> {
+        let keys = self.settings.unusable_keys();
+        (!keys.is_empty()).then(|| {
+            format!(
+                "Not usable in the settings file, so the default applies: {}",
+                keys.join(", ")
+            )
+        })
+    }
+
+    pub(super) fn footer(&self, cx: &mut Context<Self>) -> Div {
+        let unsaved = self.unsaved(cx);
+        let count = match unsaved {
+            0 => String::new(),
+            1 => "1 unsaved change".to_string(),
+            n => format!("{n} unsaved changes"),
+        };
+        let error = self.footer_error();
+        let status = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .text_size(text::SMALL)
+            .child(div().text_color(cx.theme().muted_foreground).child(count))
+            .children(error.map(|e| error_text(&e, cx)));
+        let save = Button::new("save")
+            .primary()
+            .h(HIT_TARGET)
+            .label("Save")
+            .disabled(self.checking_repos > 0)
+            .on_click(cx.listener(|this, _, _, cx| this.request_save(cx)));
+        let buttons = div().flex().flex_none().items_center().gap(space::SM);
+        let buttons = if self.asking {
+            let question = buttons
+                .child(div().text_size(text::SMALL).child("Save your changes?"))
+                .child(save)
+                .child(
+                    Button::new("keep-editing")
+                        .h(HIT_TARGET)
+                        .track_focus(&self.keep_editing)
+                        .label("Keep editing")
+                        .on_click(cx.listener(|this, _, window, cx| this.stop_asking(window, cx))),
+                )
+                .child(
+                    Button::new("discard")
+                        .ghost()
+                        .h(HIT_TARGET)
+                        .ml(space::DESTRUCTIVE)
+                        .label("Discard")
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::Cancelled))),
+                );
+            div().child(wipe_in("settings-ask", question))
+        } else {
+            buttons.child(save).child(
+                Button::new("close")
+                    .ghost()
+                    .h(HIT_TARGET)
+                    .label("Close")
+                    .on_click(cx.listener(|this, _, window, cx| this.request_close(window, cx))),
+            )
+        };
+        let footer = div()
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(space::MD)
+            .px(space::XL)
+            .py(space::SM)
+            .border_t_1()
+            .border_color(cx.theme().border)
+            .child(status)
+            .child(buttons);
+        #[cfg(test)]
+        let footer = {
+            let seen = self.footer.clone();
+            footer.child(
+                gpui::canvas(move |bounds, _, _| seen.set(bounds), |_, _, _, _| ())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+            )
+        };
+        footer
+    }
+}
+
+/// Quit, in the General section: macOS has Cmd+Q; elsewhere closing the window no longer quits.
+pub(super) fn quit_row() -> Div {
+    div()
+        .w_full()
+        .max_w(px(ROW_WIDTH))
+        .flex()
+        .flex_none()
+        .child(
+            Button::new("quit")
+                .ghost()
+                .h(HIT_TARGET)
+                .label("Quit Kiln")
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(QuitKiln), cx);
+                }),
+        )
+}
