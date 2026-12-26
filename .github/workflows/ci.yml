@@ -100,6 +100,11 @@ jobs:
           ${lock[@]+"${lock[@]}"} rustup toolchain install   # reads rust-toolchain.toml
           rustc --version
 
+      - name: Shared compile cache
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/ci-use-sccache.sh
+
       # Hosted runners start empty, so they restore a cache (saved from main only). Self-hosted runners keep target/ between runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: runner.environment == 'github-hosted'
@@ -126,6 +131,12 @@ jobs:
         if: runner.os != 'macOS'
         shell: bash
         run: bash .github/scripts/tests/run.sh
+
+      # Builds are ephemeral: the build output goes with the job, where a shared cache makes that cheap.
+      - name: Delete the build output
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/ci-drop-target.sh
 
   test:
     name: test (${{ matrix.os }}${{ matrix.shard && format(', {0}/3', matrix.shard) || '' }})
@@ -210,6 +221,11 @@ jobs:
           ${lock[@]+"${lock[@]}"} rustup toolchain install   # reads rust-toolchain.toml
           rustc --version
 
+      - name: Shared compile cache
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/ci-use-sccache.sh
+
       # Hosted runners start empty, so they restore a cache (saved from main only). Self-hosted runners keep target/ between runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: runner.environment == 'github-hosted'
@@ -249,6 +265,11 @@ jobs:
           if-no-files-found: ignore
           # The repo is public and a screenshot can show a runner's user, host and paths.
           retention-days: 7
+
+      - name: Delete the build output
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/ci-drop-target.sh
 
   test-windows:
     name: test (windows-latest)
@@ -305,6 +326,11 @@ jobs:
           ${lock[@]+"${lock[@]}"} rustup toolchain install   # reads rust-toolchain.toml
           rustc --version
 
+      - name: Shared compile cache
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/ci-use-sccache.sh
+
       # Hosted runners start empty, so they restore a cache (saved from main only). Self-hosted runners keep target/ between runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: runner.environment == 'github-hosted'
@@ -350,6 +376,11 @@ jobs:
           path: target/smoke
           retention-days: 1
           if-no-files-found: error
+
+      - name: Delete the build output
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/ci-drop-target.sh
 
   smoke:
     name: smoke (${{ matrix.os }})
@@ -418,6 +449,11 @@ jobs:
           ${lock[@]+"${lock[@]}"} rustup toolchain install   # reads rust-toolchain.toml
           rustc --version
 
+      - name: Shared compile cache
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/ci-use-sccache.sh
+
       # Hosted runners start empty, so they restore a cache (saved from main only). Self-hosted runners keep target/ between runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: runner.environment == 'github-hosted'
@@ -450,6 +486,11 @@ jobs:
       - name: crash reports (macos, after a failure)
         if: failure() && runner.os == 'macOS'
         run: python3 .github/scripts/macos-crash-reports.py
+
+      - name: Delete the build output
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/ci-drop-target.sh
 
   # A runner service has no desktop, so GPUI opens no window there (the app starts headless). The
   # owner's machine compiles; a hosted runner, which has a desktop, only runs the binaries.
