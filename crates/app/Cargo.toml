@@ -56,9 +56,9 @@ unicode-width = "0.2"
 wry = "0.58"
 tao = "0.38"
 
-# Asks whether the app owns its console window (`console`), keeps the PC awake (`awake`). Already in the tree for gpui.
+# Keeps the PC awake (`awake`), plays sounds (`sound`), lets a started app take focus (`kiln-launcher`). Already in the tree for gpui.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Media_Audio", "Win32_System_Console", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Media_Audio", "Win32_System_Power", "Win32_UI_WindowsAndMessaging"] }
 # Toasts with a click callback, which `notify-rust` does not offer on Windows; already in the
 # tree for gpui.
 tauri-winrt-notification = "0.8"

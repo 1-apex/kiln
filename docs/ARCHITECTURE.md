@@ -32,11 +32,11 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 
 ## app/src
 
-- `main`, `app`, `first_run`, `background`, `console`, `frame`, `window_state`: startup, root view `AppView`, windows.
+- `main`, `app`, `first_run`, `background`, `frame`, `window_state`: startup, root view `AppView`, windows.
 - `terminal_area` + `terminal_area/`: the hub. `launch`, `poll`, `cards`, `closing`, `restoring`, `windows`, `files`, `browser`, `keymap`.
 - `terminal_view`, `terminal_window`, `terminal_header`, `session_bar`, `start_box`, `restore_bar`, `find_bar`, `waiting`: around the terminals.
 - `ticker`, `ticker_model`, `checks_panel`, `processes_panel`, `usage_panel`, `usage_line`: the status bar and what grows out of it.
-- `cards_panel` + `cards_panel/`, `cards_model`, `live_card`, `retro_view`, `page_shots_view`: the card panel.
+- `cards_panel` + `cards_panel/`, `live_card`, `retro_view`, `page_shots_view`: the card panel.
 - `sidebar`, `timeline_view`, `todo_panel`: Tickets and todo.
 - `diff_sidebar`, `diff_view`, `doc_view`, `file_view`, `image_view`, `markdown`, `webview`, `browser_panel`, `quick_open`, `search_panel`, `activity_feed`: documents, diffs, feeds.
 - `settings_view` + `settings_view/`, `accounts_model`: Settings.
@@ -49,7 +49,7 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 
 ## app-model/src
 
-- `tickets_model`, `status_bar_model`, `warnings_model`, `panel_sides`, `chips`, `diff_poll`: pure models, re-exported in `app`'s `main`.
+- `tickets_model`, `status_bar_model`, `warnings_model`, `panel_sides`, `chips`, `diff_poll`, `result_view`, `cards_model`, `ghosts_model`, `console`, `wide_view`: pure models, re-exported in `app`'s `main`.
 
 ## cli/src and hook/src
 
@@ -63,7 +63,7 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 - `app/src/writes.rs`: `Writes::begin` gives a `Turn`, `finish` closes it, `drain` waits on quit. Every Ticket and card write goes through one; never write on the UI thread.
 - Owners: `AppView` (`app/src/app.rs`), `Sidebar` (`app/src/sidebar.rs`), `TerminalArea` (card writes, see `saving_cards`).
 - `app/src/terminal_area/cards.rs`: `open_card`, `answer_card_option`, `answer_pr_card`, `put_card_aside`, `change_todo`. `answer_card_telling`, `answer_pr_telling` and `put_card_aside_telling` report back to a caller such as the phone.
-- Card storage: `CardStore` in `core/src/cards.rs`. Card UI: `app/src/cards_panel/card.rs`, `answer.rs`, `pr.rs`, `proposal.rs`, `evidence.rs`; ordering and wording: `app/src/cards_model.rs`.
+- Card storage: `CardStore` in `core/src/cards.rs`. Card UI: `app/src/cards_panel/card.rs`, `answer.rs`, `pr.rs`, `proposal.rs`, `evidence.rs`; ordering and wording: `app-model/src/cards_model.rs`.
 
 ### TerminalArea, Sessions, pasting
 
@@ -76,7 +76,7 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 ### Ghosts
 
 - Logic: `Director::tick`, `request_stop` (`core/src/ghost/director.rs`), `run_step` (`core/src/ghost/run.rs`), `decide` (`core/src/ghost/merge.rs`). CLI: `cli/src/ghost.rs`.
-- App side: `app/src/terminal_area/ghosts.rs` (director thread; `start_ghost`, `stop_ghost`, `Snapshot` taken in by `take_ghosts`), `app/src/ghosts_model.rs` (`rows`), `app/src/ghosts_panel.rs` (`GhostsPanel`), `app/src/e2e/ghosts.rs`.
+- App side: `app/src/terminal_area/ghosts.rs` (director thread; `start_ghost`, `stop_ghost`, `Snapshot` taken in by `take_ghosts`), `app-model/src/ghosts_model.rs` (`rows`), `app/src/ghosts_panel.rs` (`GhostsPanel`), `app/src/e2e/ghosts.rs`.
 
 ### Status bar and Settings
 
@@ -106,7 +106,7 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 - Start box: `StartBox` (`app/src/start_box.rs`); its events are handled by `SessionBar`.
 - Session bar: `SessionBar` (`app/src/session_bar.rs`).
 - Ghosts button: id `toggle-ghosts` (`app/src/top_bar.rs`); `AppView::set_ghosts_open` (`app/src/app.rs`).
-- Result cards: handed in by `hand_in` (`core/src/result.rs`), stored as `ResultRecord` (`core/src/result_record.rs`), saved pages in `core/src/result_page.rs`; view model `app/src/result_view.rs`, drawing `app/src/cards_panel/result.rs`, wide view `app/src/wide_view.rs`, picture viewer `app/src/cards_panel/viewer.rs`.
+- Result cards: handed in by `hand_in` (`core/src/result.rs`), stored as `ResultRecord` (`core/src/result_record.rs`), saved pages in `core/src/result_page.rs`; view model `app-model/src/result_view.rs`, drawing `app/src/cards_panel/result.rs`, wide view `app-model/src/wide_view.rs`, picture viewer `app/src/cards_panel/viewer.rs`.
 
 ## Tests
 
