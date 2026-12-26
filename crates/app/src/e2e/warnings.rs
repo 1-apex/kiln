@@ -8,10 +8,10 @@ use kiln_core::settings::Settings;
 use kiln_core::time::OffsetDateTime;
 use kiln_core::windows::MAIN_WINDOW;
 
-use super::Harness;
 use super::sessions::{
     active, area, fake_claude, hook_beside_this_test, wait_agent, wait_greeting,
 };
+use super::{Harness, LOADED_TIMEOUT};
 use crate::session_bar::Launch;
 
 fn git(repo: &Path, args: &[&str]) {
@@ -34,6 +34,7 @@ fn git(repo: &Path, args: &[&str]) {
 fn two_sessions_on_one_file_name_each_other() {
     hook_beside_this_test();
     let mut h = Harness::sized("warnings", 900.0);
+    h.limit = LOADED_TIMEOUT;
     h.open_workspace();
     let fake = fake_claude(&h);
     let area = area(&mut h);

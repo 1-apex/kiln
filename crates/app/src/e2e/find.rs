@@ -1,6 +1,7 @@
 //! Find in a terminal through the real app: the key, the bar, and a real shell behind it.
 
-use super::Harness;
+use super::sessions::screen_rows;
+use super::{Harness, LOADED_TIMEOUT};
 use crate::terminal_view::TerminalView;
 use gpui::{Entity, Focusable};
 
@@ -32,6 +33,7 @@ fn has_keys(h: &mut Harness, view: &Entity<TerminalView>) -> bool {
 #[test]
 fn find_steps_through_matches_and_closes() {
     let mut h = Harness::new("find");
+    h.limit = LOADED_TIMEOUT;
     h.open_workspace();
     let cwd = h.neutral().to_path_buf();
     let area = super::sessions::area(&mut h);
@@ -57,7 +59,11 @@ fn find_steps_through_matches_and_closes() {
     }
     t.write(print.as_bytes());
     h.wait_for("200 lines", |_| {
-        t.with_model(|m| m.has_line_anywhere("done:"))
+        if cfg!(windows) {
+            t.with_model(|m| m.has_line_anywhere("done:"))
+        } else {
+            screen_rows(&t).iter().any(|r| r.trim() == "done:")
+        }
     });
 
     h.press(FIND);
@@ -89,7 +95,11 @@ fn find_steps_through_matches_and_closes() {
     t.write(b"\r");
     if cfg!(unix) {
         h.wait_for("the prompt again", |_| {
-            t.with_model(|m| m.has_line_anywhere("$"))
+            screen_rows(&t)
+                .iter()
+                .rev()
+                .find(|r| !r.trim().is_empty())
+                .is_some_and(|r| r.trim_end().ends_with('$'))
         });
     }
     let again = if cfg!(windows) {

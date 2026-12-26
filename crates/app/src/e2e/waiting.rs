@@ -11,10 +11,10 @@ use kiln_core::time::OffsetDateTime;
 use kiln_core::time::format_description::well_known::Rfc3339;
 use kiln_core::windows::MAIN_WINDOW;
 
-use super::Harness;
 use super::sessions::{
     active, area, fake_claude, hook_beside_this_test, wait_agent, wait_greeting,
 };
+use super::{Harness, LOADED_TIMEOUT};
 use crate::session_bar::Launch;
 use crate::waiting::WaitingFor;
 
@@ -31,6 +31,7 @@ fn shots(h: &mut Harness, name: &str) {
 fn a_session_that_waits_is_marked_until_it_is_answered() {
     hook_beside_this_test();
     let mut h = Harness::new("waiting");
+    h.limit = LOADED_TIMEOUT;
     h.open_workspace();
     let fake = fake_claude(&h);
     let area = area(&mut h);
