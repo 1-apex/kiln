@@ -3,7 +3,6 @@ set -u
 
 scripts=$(cd "$(dirname "$0")/.." && pwd)
 
-# results <result of changes> <result of the rest> [<job>=<result>]
 results() {
     local job line="changes=$1"
     for job in lint test test-windows smoke smoke-windows; do
@@ -12,7 +11,6 @@ results() {
     echo "$line"
 }
 
-# check <case> <DRAFT> <DOCS_ONLY> <RESULTS> <exit>
 check() {
     local got
     DRAFT=$2 DOCS_ONLY=$3 RESULTS=$4 bash "$scripts/ci-result.sh" > /dev/null 2>&1

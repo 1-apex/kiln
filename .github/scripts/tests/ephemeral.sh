@@ -73,11 +73,30 @@ result "ci other wrapper" "$(drop true 0)" "exit=0 kept kept warned=1"
 result "ci no compile" "$(drop "$tmp/sccache" 0 3 0)" "exit=0 kept kept warned=1"
 result "ci cache errors" "$(drop "$tmp/sccache" 0 9 1)" "exit=0 kept kept warned=1"
 result "ci working cache" "$(drop "$tmp/sccache" 0)" "exit=0 gone gone warned=0"
-mkdir -p "$tmp/package-target"
-result "ci package folder, no compile" "$(drop "$tmp/sccache" 0 3 0 "$tmp/package-target") $(there "$tmp/package-target")" \
-    "exit=0 kept kept warned=1 kept"
-result "ci package folder, working cache" "$(drop "$tmp/sccache" 0 5 0 "$tmp/package-target") $(there "$tmp/package-target")" \
-    "exit=0 gone gone warned=0 gone"
+package=$tmp/package-target
+fill() {
+    mkdir -p "$package/release" "$package/.hidden"
+    touch "$package/.rustc_info.json" "$package/release/kiln"
+}
+held() {
+    echo "$(there "$package") $(ls -A "$package" | wc -l | tr -d ' ') named=$(grep -c "$package" "$tmp/out")"
+}
+fill
+result "ci package folder, no compile" "$(drop "$tmp/sccache" 0 3 0 "$package"), $(held)" \
+    "exit=0 kept kept warned=1, kept 3 named=1"
+result "ci package folder, working cache" "$(drop "$tmp/sccache" 0 5 0 "$package"), $(held)" \
+    "exit=0 gone gone warned=0, kept 0 named=1"
+
+fill
+mkdir -p "$tmp/norm"
+cat > "$tmp/norm/rm" <<'EOF'
+#!/bin/sh
+case "$*" in *package-target*) exit 1 ;; esac
+exec /bin/rm "$@"
+EOF
+chmod +x "$tmp/norm/rm"
+result "ci package folder, contents remain" "$(PATH="$tmp/norm:$PATH" drop "$tmp/sccache" 0 5 0 "$package"), $(held), $(grep -c "^::warning::.*$package" "$tmp/out")" \
+    "exit=0 gone gone warned=1, kept 3 named=1, 1"
 
 # The build machine's side, on this machine: Linux only.
 why=
