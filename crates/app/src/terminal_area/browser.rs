@@ -24,6 +24,11 @@ impl BrowserLink {
     }
 }
 
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) shots_kept: u64,
+}
+
 impl TerminalArea {
     /// Whether this tab has a Session browser with a page to show (or a panel to close).
     pub fn has_browser(&self, id: TerminalId) -> bool {
@@ -130,11 +135,11 @@ impl TerminalArea {
 
     /// How many page pictures were kept: a change means the cards read theirs again.
     pub fn page_shots_kept(&self) -> u64 {
-        self.shots_kept
+        self.browser_state.shots_kept
     }
 
     pub fn page_shot_kept(&mut self, cx: &mut Context<Self>) {
-        self.shots_kept += 1;
+        self.browser_state.shots_kept += 1;
         cx.notify();
     }
 

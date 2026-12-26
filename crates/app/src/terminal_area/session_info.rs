@@ -8,6 +8,31 @@ pub(super) fn of_this_run(s: &SessionRecord, own: u32) -> bool {
         .map_or(s.state != SessionState::Ended, |pid| pid == own)
 }
 
+pub(super) struct State {
+    /// Warnings the user has marked "Seen".
+    pub(super) seen_warnings: Seen,
+    /// Where a clicked notification reports its terminal.
+    pub(super) clicked: flume::Sender<Option<TerminalId>>,
+}
+
+impl State {
+    pub(super) fn new(cx: &mut Context<TerminalArea>) -> Self {
+        let (clicked, clicks) = flume::unbounded();
+        cx.spawn(async move |this, cx| {
+            while let Ok(id) = clicks.recv_async().await {
+                if this.update(cx, |a, acx| a.open_clicked(id, acx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Self {
+            seen_warnings: Seen::new(OffsetDateTime::now_utc()),
+            clicked,
+        }
+    }
+}
+
 impl TerminalArea {
     /// The number and terminal of a Session of this process whose terminal is still open.
     pub fn session_terminal(&self, session: &str) -> Option<(u32, TerminalId)> {
@@ -61,14 +86,17 @@ impl TerminalArea {
     /// The warnings of `session` not marked "Seen", newest first.
     pub fn unseen_warnings(&self, session: &str) -> Vec<&Warning> {
         self.digests.get(session).map_or_else(Vec::new, |d| {
-            let unseen = d.warnings.iter().filter(|w| self.seen_warnings.unseen(w));
+            let unseen = d
+                .warnings
+                .iter()
+                .filter(|w| self.info.seen_warnings.unseen(w));
             crate::warnings_model::merged(unseen.collect())
         })
     }
 
     pub fn mark_warning_seen(&mut self, id: &str, cx: &mut Context<Self>) {
         let all = self.digests.values().flat_map(|d| &d.warnings);
-        self.seen_warnings.mark_row(id, all);
+        self.info.seen_warnings.mark_row(id, all);
         cx.notify();
     }
 
@@ -123,7 +151,7 @@ impl TerminalArea {
     }
 
     pub(crate) fn clicked(&self) -> &flume::Sender<Option<TerminalId>> {
-        &self.clicked
+        &self.info.clicked
     }
 
     /// Shells found running a command before the header poll saw it: their id and the line.
@@ -183,7 +211,7 @@ impl TerminalArea {
 
     /// The OS window of a detached window, once opened.
     pub fn window_handle(&self, id: WindowId) -> Option<AnyWindowHandle> {
-        self.handles.get(&id).copied()
+        self.window_state.handles.get(&id).copied()
     }
 
     pub fn summary(&self) -> AreaSummary {

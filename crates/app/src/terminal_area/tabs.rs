@@ -8,7 +8,25 @@ fn system_shell() -> ShellSpec {
     kiln_core::terminal::default_shell()
 }
 
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) dimmed: DimmedPanes,
+}
+
 impl TerminalArea {
+    /// At `let tickets = this.tickets_enabled();`: Only documents, diffs and files come back by
+    /// themselves; terminals wait for a click.
+    pub(super) fn reopen_tabs(&mut self, cx: &mut Context<Self>) {
+        let tickets = self.tickets_enabled();
+        let (open, held) = restorable_tabs(load_open_tabs(&self.dirs), tickets);
+        self.file_state.held_tabs = held;
+        for spec in open {
+            if let Some(terminal) = self.spawn_terminal(&spec, cx) {
+                self.windows.add_tab(MAIN_WINDOW, Tab { terminal, spec });
+            }
+        }
+    }
+
     /// The shell of Settings `shell`, `None` when that is blank.
     pub(super) fn chosen_shell(&self) -> Option<ShellSpec> {
         self.context
@@ -62,7 +80,7 @@ impl TerminalArea {
             .into_iter()
             .filter_map(|id| self.windows.tab(id))
             .map(|t| &t.spec);
-        if let Err(e) = save_open_tabs(&self.dirs, tabs.chain(&self.held_tabs)) {
+        if let Err(e) = save_open_tabs(&self.dirs, tabs.chain(&self.file_state.held_tabs)) {
             self.notice = Some(format!("Could not save the open tabs: {e}"));
         }
     }
@@ -103,7 +121,7 @@ impl TerminalArea {
 
     /// The panes drawn darkened: the unfocused ones of a split.
     pub fn dimmed_panes(&self) -> DimmedPanes {
-        self.dimmed.clone()
+        self.tabs.dimmed.clone()
     }
 
     /// The Settings the app runs with, once a Workspace is open.

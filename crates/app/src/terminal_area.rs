@@ -111,7 +111,7 @@ use files::DOC_TAB_BASE;
 pub(crate) use ghosts::QUIT_WAIT;
 pub use keymap::{GoToSession, KEYMAP, apply_shortcuts, bind_keys, effective_keys};
 pub(crate) use launch::{Offer, found_shells, missing_shell};
-use poll::{PollJob, TickerState};
+use poll::PollJob;
 #[cfg(test)]
 use session_info::of_this_run;
 pub use windows::drag_source;
@@ -162,9 +162,8 @@ pub struct TerminalArea {
     files: HashMap<TerminalId, Entity<FileView>>,
     /// The File and document tabs with unsaved changes.
     unsaved: HashSet<TerminalId>,
-    next_doc: u64,
-    /// Titles of the Tickets and External tickets that running Sessions are bound to.
-    titles: HashMap<String, String>,
+    launching: launch::State,
+    polling: poll::State,
     /// What the header above each terminal shows, as of the last header poll.
     headers: HashMap<TerminalId, Header>,
     /// Counts the headers read ahead of their poll, which makes a poll on its way stale.
@@ -172,12 +171,11 @@ pub struct TerminalArea {
     /// Set by a test that forces a terminal's Claude flag, so the header poll leaves it alone.
     #[cfg(test)]
     pub(crate) claude_held: bool,
-    /// Remembered Working Doc tabs not reopened because Tickets are off.
-    held_tabs: Vec<TabSpec>,
+    file_state: files::State,
     subs: HashMap<TerminalId, Subscription>,
     /// Session browsers (ADR-0008) by terminal, and the screencast panels that are open.
     browsers: HashMap<TerminalId, BrowserLink>,
-    shots_kept: u64,
+    browser_state: browser::State,
     browser_panels: HashMap<TerminalId, Entity<BrowserPanel>>,
     /// Working directory of new tabs (the Workspace root).
     cwd: PathBuf,
@@ -191,25 +189,12 @@ pub struct TerminalArea {
     running: Running,
     /// Sessions being started, for the bar's busy sign.
     starting: usize,
-    /// Sessions asked for by [`Self::start_session`] whose tab is not open yet.
-    starting_for: Vec<(Binding, SessionId)>,
-    /// The bar's Claude button is still starting one.
-    claude_starting: bool,
-    /// A shell in a further account is still being started.
-    shell_starting: bool,
     /// The further account of the terminals that run in one, by its id.
     terminal_accounts: HashMap<TerminalId, String>,
     /// The first account's files; `None` takes them from Kiln's environment.
     first_account: Option<accounts::First>,
-    names: poll::Names,
-    fresh: launch::Fresh,
-    dimmed: DimmedPanes,
-    /// Card resolutions (results attached included), off the UI thread and in order.
-    card_writes: Writes,
-    /// Pull request cards with a Merge or Discard on its way to GitHub.
-    pr_sends: HashSet<String>,
-    /// Snapshot pruning ran once for this Workspace.
-    pruned: bool,
+    tabs: tabs::State,
+    card_state: cards::State,
     /// Tab titles of Session terminals (the Ticket ID or "Scratch").
     session_labels: HashMap<TerminalId, String>,
     /// Cards of the Workspace as of the last poll: every open one and the latest resolved ones.
@@ -219,28 +204,15 @@ pub struct TerminalArea {
     /// Every Session in the index, as of the last poll.
     sessions: Vec<SessionRecord>,
     cards_open: bool,
-    asked_session: Option<String>,
-    usage_totals: Usage,
-    /// The open card of a Sessions view, and its window.
-    usage_card: Option<(WindowId, String)>,
-    /// The Ticket sidebar is off screen: collapsed, or closed for room.
-    sidebar_hidden: bool,
     cards_window: WindowId,
     /// What the Ticker shows from the Session logs and transcripts, as of the last poll.
     attention: HashMap<String, SessionAttention>,
     usage: UsageReport,
     /// What each live Session's log says beyond its activity, as of the last poll.
     digests: HashMap<String, Digest>,
-    /// Warnings the user has marked "Seen".
-    seen_warnings: Seen,
-    /// Shared with the poll thread, which reads the logs and transcripts.
-    ticker: Arc<Mutex<TickerState>>,
+    info: session_info::State,
     /// Accepted findings and why the pending ones are not sent yet (9.2).
     deliveries: Vec<Delivery>,
-    delivery_verdicts: HashMap<String, Verdict>,
-    delivery_pump: deliver::Pump,
-    /// A poll has come in, so what the chips hold is real.
-    polled: bool,
     /// When the last poll succeeded.
     pub(crate) polled_at: Instant,
     notice: Option<String>,
@@ -254,30 +226,16 @@ pub struct TerminalArea {
     /// The user chose to quit with work running.
     #[cfg(test)]
     pub(crate) quit_confirmed: bool,
-    /// Where a clicked notification reports its terminal.
-    clicked: flume::Sender<Option<TerminalId>>,
-    /// OS windows of detached windows (the main one is owned by the app root).
-    handles: HashMap<WindowId, AnyWindowHandle>,
-    /// Detached windows whose OS window is being opened.
-    opening: HashSet<WindowId>,
+    window_state: windows::State,
     /// Kiln has no window: none is opened until [`Self::leave_background`].
     hidden: bool,
-    /// Where the detached windows were when Kiln's windows closed.
-    kept_bounds: HashMap<WindowId, WindowBounds>,
     /// Shells are being looked at before quitting without a window.
     pub(crate) looking_to_quit: bool,
-    /// Where to open the OS window of a tab dragged out, in screen units.
-    open_at: HashMap<WindowId, (Point<f32>, Option<Size<Pixels>>)>,
-    /// Windows in the order they were last active: a stand-in for their stacking order.
-    recent: Vec<WindowId>,
     pane_bounds: PaneBounds,
-    /// Where the tab being dragged would land.
-    drop_preview: Option<DropTarget>,
     /// What is saved for the next run, and the last run's offer.
     restore: Restoring,
     /// The Ghosts' director and what it last said.
     ghosts: ghosts::Ghosts,
-    poll_every: std::time::Duration,
     _quit: Subscription,
 }
 
@@ -285,9 +243,6 @@ impl TerminalArea {
     /// Creates the hub and reopens the remembered document, diff and File tabs. No terminal is
     /// started: the last run's are only offered (ADR-0017).
     /// Call [`TerminalArea::sync_windows`] afterwards (the constructor already schedules it).
-    ///
-    /// At `let tickets = this.tickets_enabled();`: Only documents, diffs and files come back by
-    /// themselves; terminals wait for a click.
     pub fn new(
         dirs: &Dirs,
         ws: Workspace,
@@ -297,26 +252,10 @@ impl TerminalArea {
     ) -> Self {
         let cwd = ws.root().to_path_buf();
         let service = TerminalService::new();
-        let (clicked, clicks) = flume::unbounded();
         crate::background::watch_ghosts(cx.weak_entity(), cx);
-        cx.spawn(async move |this, cx| {
-            while let Ok(id) = clicks.recv_async().await {
-                if this.update(cx, |a, acx| a.open_clicked(id, acx)).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+        let info = session_info::State::new(cx);
         let quit = cx.on_app_quit(|this: &mut Self, cx| {
-            this.keep_unsaved(cx);
-            this.card_writes.drain(QUIT_LIMIT);
-            this.save_tabs();
-            this.save_usage();
-            this.restore_quit();
-            this.ghosts.shutdown();
-            kiln_core::process_trees::end_all();
-            this.awake.release();
-            this.service.close_all();
+            this.quit(cx);
             std::future::ready(())
         });
         let mut this = Self {
@@ -328,16 +267,16 @@ impl TerminalArea {
             graphs: HashMap::new(),
             files: HashMap::new(),
             unsaved: HashSet::new(),
-            next_doc: 0,
-            titles: HashMap::new(),
+            launching: launch::State::default(),
+            polling: poll::State::new(),
             headers: HashMap::new(),
             headers_epoch: 0,
             #[cfg(test)]
             claude_held: false,
-            held_tabs: Vec::new(),
+            file_state: files::State::default(),
             subs: HashMap::new(),
             browsers: HashMap::new(),
-            shots_kept: 0,
+            browser_state: browser::State::default(),
             browser_panels: HashMap::new(),
             cwd,
             dirs: dirs.clone(),
@@ -346,37 +285,22 @@ impl TerminalArea {
             numbers: Numbers::default(),
             running: Running::default(),
             starting: 0,
-            starting_for: Vec::new(),
-            claude_starting: false,
-            shell_starting: false,
             terminal_accounts: HashMap::new(),
             first_account: None,
-            names: Default::default(),
-            fresh: launch::Fresh::default(),
-            dimmed: DimmedPanes::default(),
-            card_writes: Writes::default(),
-            pr_sends: HashSet::new(),
-            pruned: false,
+            tabs: tabs::State::default(),
+            card_state: cards::State::default(),
             session_labels: HashMap::new(),
             cards: Vec::new(),
             detail_ticket: None,
             sessions: Vec::new(),
             cards_open: false,
-            asked_session: None,
-            usage_totals: Usage::new(),
-            usage_card: None,
-            sidebar_hidden: false,
             cards_window: MAIN_WINDOW,
             attention: HashMap::new(),
             usage: UsageReport::default(),
             digests: HashMap::new(),
-            seen_warnings: Seen::new(OffsetDateTime::now_utc()),
-            ticker: Arc::default(),
-            polled: false,
+            info,
             polled_at: Instant::now(),
             deliveries: Vec::new(),
-            delivery_verdicts: HashMap::new(),
-            delivery_pump: deliver::Pump::default(),
             notice: None,
             notifications: Notifications::default(),
             idle: IdleAlerts::default(),
@@ -385,35 +309,33 @@ impl TerminalArea {
             checking: Vec::new(),
             #[cfg(test)]
             quit_confirmed: false,
-            clicked,
-            handles: HashMap::new(),
-            opening: HashSet::new(),
+            window_state: windows::State::default(),
             hidden: false,
-            kept_bounds: HashMap::new(),
             looking_to_quit: false,
-            open_at: HashMap::new(),
-            recent: Vec::new(),
             pane_bounds: Rc::default(),
-            drop_preview: None,
             restore: Restoring::new(RestoreStore::new(dirs)),
             ghosts: ghosts::Ghosts::default(),
-            poll_every: poll::POLL_EVERY,
             _quit: quit,
         };
-        let tickets = this.tickets_enabled();
-        let (open, held) = restorable_tabs(load_open_tabs(&this.dirs), tickets);
-        this.held_tabs = held;
-        for spec in open {
-            if let Some(terminal) = this.spawn_terminal(&spec, cx) {
-                this.windows.add_tab(MAIN_WINDOW, Tab { terminal, spec });
-            }
-        }
+        this.reopen_tabs(cx);
         this.restore_start(cx);
         this.start_polling(cx);
         this.start_headers(cx);
         this.start_retro(cx);
         this.start_ghosts(cx);
         this
+    }
+
+    fn quit(&mut self, cx: &mut Context<Self>) {
+        self.keep_unsaved(cx);
+        self.card_state.card_writes.drain(QUIT_LIMIT);
+        self.save_tabs();
+        self.save_usage();
+        self.restore_quit();
+        self.ghosts.shutdown();
+        kiln_core::process_trees::end_all();
+        self.awake.release();
+        self.service.close_all();
     }
 }
 
