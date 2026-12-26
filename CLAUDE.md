@@ -57,7 +57,7 @@ Read `docs/ARCHITECTURE.md` (code map) before searching the code, and update it 
 ## Planning
 
 - Plans go in `docs/plans/`, decisions in the plan folder, ADRs in `docs/adr/` with the next free number.
-- One worktree and one local commit per sub-plan, merged into one run branch. One draft pull request to `main` per plan, which only the owner merges.
+- One worktree and one local commit per sub-plan, merged into one run branch. Several small draft pull requests to `main`, one per merge batch, stacked where they depend on each other; only the owner merges.
 - Sonnet builds and reviews, Haiku does small contained work, the session model plans.
 - Every brief asks for the Issues block: what blocked or slowed, CI and build ideas, what was hard to find, what was rebuilt by hand. A report without it is sent back. What is reported twice becomes work in the same plan.
 - Token rules: "Agent loop" in `docs/phases/README.md`.
@@ -70,7 +70,7 @@ When the user says `continue plan`, that is the go to implement and to spawn sub
 2. Mark it in progress: step 2 there.
 3. Build and review: step 3 there.
 4. After each, the `reviewer` (never the builder) starts the targeted tests in the background and reads the risky code while they run. Local cargo runs at BelowNormal priority with about 4 jobs; GUI smoke runs only in CI. Never hide a flaky test with retries.
-5. One `ci/` run branch and one draft pull request to `main` per run; sub-agents merge sub-phases into it locally and push in batches, and a different sub-agent checks each result. CI runs on the pull request; mark it ready when Windows, macOS and Linux all pass. Never push `main`.
+5. One `ci/` run branch per run; sub-agents merge sub-phases into it locally, and a different sub-agent checks each result. Push in batches, each on its own branch with its own draft pull request to `main`, stacked where they depend on each other. CI runs on each pull request; mark each ready when its reviews are clean and Windows, macOS and Linux all pass. Never push `main`.
 6. Mark it done and go on: step 6 there.
 
 Stop and ask: to pick the logo (16.2); to show screenshots after the 16.2 restyle; when a "Check first" item fails without a fallback or a decision is missing; before a release, installing anything that needs an account or money, or leaving GPUI.
