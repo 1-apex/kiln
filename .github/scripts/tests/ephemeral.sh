@@ -47,7 +47,7 @@ drop() {
     rm -rf "$tmp/job"
     mkdir -p "$tmp/job/target" "$tmp/job/spike/target"
     (cd "$tmp/job" && RUSTC_WRAPPER=$1 STATS=$2 COMPILED=${3:-5} ERRORS=${4:-0} KILN_SCCACHE_BEFORE='3 0' \
-        bash "$scripts/ci-drop-target.sh") > "$tmp/out" 2>&1
+        bash "$scripts/ci-drop-target.sh" "${@:5}") > "$tmp/out" 2>&1
     echo "exit=$? $(there "$tmp/job/target") $(there "$tmp/job/spike/target") warned=$(grep -c '^::warning::' "$tmp/out")"
 }
 
@@ -73,6 +73,53 @@ result "ci other wrapper" "$(drop true 0)" "exit=0 kept kept warned=1"
 result "ci no compile" "$(drop "$tmp/sccache" 0 3 0)" "exit=0 kept kept warned=1"
 result "ci cache errors" "$(drop "$tmp/sccache" 0 9 1)" "exit=0 kept kept warned=1"
 result "ci working cache" "$(drop "$tmp/sccache" 0)" "exit=0 gone gone warned=0"
+package=$tmp/package-target
+fill() {
+    mkdir -p "$package/release" "$package/.hidden"
+    touch "$package/.rustc_info.json" "$package/release/kiln"
+}
+held() {
+    echo "$(there "$package") $(ls -A "$package" | wc -l | tr -d ' ') named=$(grep -c "$package" "$tmp/out")"
+}
+fill
+result "ci package folder, no compile" "$(drop "$tmp/sccache" 0 3 0 "$package"), $(held)" \
+    "exit=0 kept kept warned=1, kept 3 named=1"
+result "ci package folder, working cache" "$(drop "$tmp/sccache" 0 5 0 "$package"), $(held)" \
+    "exit=0 gone gone warned=0, kept 0 named=1"
+
+fill
+mkdir -p "$tmp/norm"
+cat > "$tmp/norm/rm" <<'EOF'
+#!/bin/sh
+case "$*" in *package-target*) exit 1 ;; esac
+exec /bin/rm "$@"
+EOF
+chmod +x "$tmp/norm/rm"
+result "ci package folder, contents remain" "$(PATH="$tmp/norm:$PATH" drop "$tmp/sccache" 0 5 0 "$package"), $(held), $(grep -c "^::warning::.*$package" "$tmp/out")" \
+    "exit=0 gone gone warned=1, kept 3 named=1, 1"
+
+mkdir -p "$tmp/stand" "$tmp/other" "$tmp/home" "$tmp/guard"
+for name in find rm; do
+    printf '#!/bin/sh\necho "$*" >> "%s"\n' "$tmp/$name.calls" > "$tmp/stand/$name"
+    chmod +x "$tmp/stand/$name"
+done
+refused() {
+    local found
+    found=$(PATH="$tmp/stand:$PATH" bash -c 'command -v find; command -v rm')
+    if [ "$found" != "$tmp/stand/find"$'\n'"$tmp/stand/rm" ]; then
+        echo "stand-ins are not first on PATH"
+        return
+    fi
+    : > "$tmp/find.calls"
+    : > "$tmp/rm.calls"
+    (cd "$tmp/guard" && PATH="$tmp/stand:$PATH" HOME="$tmp/home" RUSTC_WRAPPER="$tmp/sccache" STATS=0 COMPILED=5 ERRORS=0 \
+        KILN_SCCACHE_BEFORE='3 0' bash "$scripts/ci-drop-target.sh" "$@") > "$tmp/out" 2>&1
+    echo "exit=$? find=$(grep -c . "$tmp/find.calls") rm=[$(cat "$tmp/rm.calls")] warned=$(grep -c '^::warning::' "$tmp/out")"
+}
+result "ci other folders refused" "$(refused "$tmp/other" "$tmp/home")" \
+    "exit=0 find=0 rm=[-rf target spike/target] warned=2"
+result "ci roots refused" "$(refused / // C:/ "$tmp/home" "$tmp/absent" '')" \
+    "exit=0 find=0 rm=[-rf target spike/target] warned=6"
 
 # The build machine's side, on this machine: Linux only.
 why=
