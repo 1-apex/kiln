@@ -100,6 +100,8 @@ Steps 4 and 5, and when to stop and ask, are under `continue plan` in [CLAUDE.md
 - Targeted checks: builder, fixer and reviewer run `bash .github/scripts/check.sh` (`-p <crate>` for a targeted rerun, `-- <nextest args>` to filter). It checks the crates the change can affect, plus the repo's shape tests. `KILN_CARGO` names a wrapper to run in place of cargo.
 - A command that may take over 150 s starts in the background and waits for its notice. No polling loops.
 - The builder gives the reviewer the check command and its result. The full set runs once per merge batch.
+- Builds are ephemeral (`docs/CI.md`): a green run on the build machine deletes its lane, a red one its build output, and a run older than 24 hours is swept. The shared compile cache stays.
+- Whoever merges a branch also removes its worktree and its lane on the build machine, once the merge is checked.
 - A brief carries the file list, the integration points and the tests already failing at the base commit.
 - `check.sh` starts no new build on a machine while one of Kiln's CI jobs runs there; a build already running finishes and no runner is paused. Do not run cargo outside `check.sh` to get round it.
 - The full set per merge batch is `bash .github/scripts/merge-batch.sh <branch[:title]>...`, run by the merger. It runs `check.sh --on build --workspace --steps fmt,clippy,test,doctest,smoke`, needs the Linux machine and is never green without it. No separate `cargo build` (nextest builds).

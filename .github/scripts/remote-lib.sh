@@ -42,3 +42,24 @@ remote_session() {
     [ "$code" != 255 ] || code=76
     return "$code"
 }
+
+# remote_preflight [<lane to keep>]: sweeps what old runs left. 77: too little space; 76: not reached.
+remote_preflight() {
+    local code=0
+    remote_session "${BASH_SOURCE[0]%/*}/remote-clean.sh" preflight "${1:-}" || code=$?
+    case $code in
+        0 | 77) return "$code" ;;
+    esac
+    return 76
+}
+
+# remote_fetch <fetch|images> <lane> <run id>: a tar on stdout; fails when the lane is not this run's.
+remote_fetch() {
+    remote_session "${BASH_SOURCE[0]%/*}/remote-clean.sh" "$@"
+}
+
+# remote_clean <lane> <sha> <green|red|unfetched> <run id> [<bundle>]
+remote_clean() {
+    remote_session "${BASH_SOURCE[0]%/*}/remote-clean.sh" cleanup "$@" ||
+        echo "the lane $1 was not deleted; a later run deletes it after 24 hours" >&2
+}
