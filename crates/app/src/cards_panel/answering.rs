@@ -2,12 +2,73 @@ use gpui::{App, Context, Entity, Subscription, Window, prelude::*};
 use gpui_component::input::{InputEvent, InputState};
 use kiln_core::cards::{Card, DECISION_META};
 use kiln_core::decide::REPLACED;
+use kiln_core::proposals;
 use kiln_core::scripts::card as script;
 
 use super::{CardCmd, CardsPanel};
-use crate::cards_model::{How, OptionRow, answer_for, effective_choice};
+use crate::cards_model::{How, OptionRow, answer_for, effective_choice, is_save};
 
 impl CardsPanel {
+    pub(super) fn press_key(&mut self, key: &'static str, held: bool, cx: &mut Context<Self>) {
+        if held || !self.state.held.insert(key) {
+            cx.stop_propagation();
+        }
+    }
+
+    /// At `let shown = matches!(self.scripts.remove(&id), …`: Read again next time, so a refused
+    /// save shows what is there now.
+    ///
+    /// At `this.pulses.fire("counts");`: The card usually leaves the list, so the open count
+    /// confirms it.
+    pub(super) fn choose_option(
+        &mut self,
+        id: String,
+        key: String,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let proposed =
+            self.area.read(cx).cards().iter().any(|c| {
+                c.id == id && proposals::is_proposed(c) && (is_save(&key) || !c.is_open())
+            });
+        if proposed || self.saving.contains(&id) {
+            return false;
+        }
+        if key == script::SAVE {
+            let shown = matches!(self.scripts.remove(&id), Some(Ok(_)));
+            if !shown {
+                return false;
+            }
+        }
+        let resolved = self
+            .area
+            .update(cx, |a, acx| a.resolve_card_option(&id, &key, acx));
+        cx.spawn(async move |this, cx| {
+            if resolved.recv_async().await == Ok(true) {
+                let _ = this.update(cx, |this, cx| {
+                    this.pulses.fire("counts");
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        true
+    }
+
+    pub(super) fn send_typed(&mut self, cmd: &CardCmd, cx: &mut Context<Self>) {
+        if let Some((id, key, text)) = self.answer_of(cmd, cx) {
+            self.send(id, &key, text, cx);
+        }
+    }
+
+    pub(super) fn later(&self, id: String, cx: &mut Context<Self>) {
+        self.area.update(cx, |a, acx| {
+            if let Some(c) = a.cards().iter().find(|c| c.id == id) {
+                let on = !c.put_aside;
+                a.put_card_aside(&id, on, acx);
+            }
+        });
+    }
+
     /// Ctrl+Enter in the text box of card `id` sends it; typing redraws.
     pub(super) fn listen(
         input: &Entity<InputState>,

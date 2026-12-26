@@ -4,13 +4,20 @@ use gpui::App;
 use kiln_core::cards::Card;
 use kiln_core::time::OffsetDateTime;
 
-use super::CardsPanel;
+use super::{CardsPanel, result};
 use crate::cards_model::{
     CardView, ProposalView, card_view, effective_choice, shows_session, sightings, visible,
     with_proposal, with_script, with_session,
 };
 
 impl CardsPanel {
+    pub(super) fn toggle_part(&mut self, id: String, index: usize) {
+        self.look
+            .grown
+            .take_if(|s| s.card == id && s.index >= result::PART_SHOTS);
+        self.state.toggle_part(&id, index);
+    }
+
     /// The card views the panel draws in its Cards view, in order.
     pub fn views(&self, cx: &App) -> Vec<CardView> {
         let a = self.area.read(cx);

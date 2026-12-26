@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use gpui::{App, Context, Point, Window, prelude::*, px};
 use gpui_component::input::{InputEvent, InputState};
 use kiln_core::cards::{Card, CardStore};
@@ -6,6 +8,11 @@ use kiln_core::scripts::card as script;
 
 use super::{CardCmd, CardsPanel, UserConfig, proposal};
 
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) reading: HashSet<String>,
+}
+
 impl CardsPanel {
     /// Starts reading the text of an open Script card that is not here yet.
     pub(super) fn read_script(&mut self, card: &Card, cx: &mut Context<Self>) {
@@ -13,7 +20,7 @@ impl CardsPanel {
             || !script::is_script(card)
             || proposals::is_proposed(card)
             || self.scripts.contains_key(&card.id)
-            || !self.reading.insert(card.id.clone())
+            || !self.drafts.reading.insert(card.id.clone())
         {
             return;
         }
@@ -26,7 +33,7 @@ impl CardsPanel {
                 .spawn(async move { script::steps_of(&dirs, &card).map_err(|e| e.to_string()) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.reading.remove(&id);
+                this.drafts.reading.remove(&id);
                 this.scripts.insert(id, read);
                 cx.notify();
             });
@@ -78,7 +85,7 @@ impl CardsPanel {
             .previews
             .get(&id)
             .is_some_and(|(meta, p)| *meta == card.meta && p.name == name);
-        if current || !self.reading.insert(id.clone()) {
+        if current || !self.drafts.reading.insert(id.clone()) {
             return;
         }
         let dirs = self.area.read(cx).dirs().clone();
@@ -97,7 +104,7 @@ impl CardsPanel {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.reading.remove(&id);
+                this.drafts.reading.remove(&id);
                 if let Some(scroll) = this.scrolls.get(&id)
                     && this
                         .previews

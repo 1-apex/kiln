@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::path::Path;
+
 use gpui::{ClipboardItem, Context};
 use kiln_core::result_page;
 use kiln_core::time::OffsetDateTime;
@@ -5,7 +8,20 @@ use kiln_core::time::OffsetDateTime;
 use super::{CardsPanel, copy};
 use crate::cards_model::card_view;
 
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) paging: HashSet<String>,
+}
+
 impl CardsPanel {
+    pub(super) fn open_mock(&self, path: &Path, cx: &mut Context<Self>) {
+        if let Err(e) = crate::webview::open_mock(path) {
+            self.area.update(cx, |a, acx| {
+                a.set_notice(format!("Could not open the mock-up: {e}"), acx);
+            });
+        }
+    }
+
     /// Puts the card's text on the clipboard and pulses the card.
     pub(super) fn copy_text(&mut self, id: &str, cx: &mut Context<Self>) {
         let listed = self.listed(cx);
@@ -31,7 +47,7 @@ impl CardsPanel {
         let (Some(card), Some(ws)) = (card, area.workspace().cloned()) else {
             return;
         };
-        if !self.paging.insert(id.clone()) {
+        if !self.export.paging.insert(id.clone()) {
             return;
         }
         let name = result_page::page_name(&card);
@@ -48,7 +64,7 @@ impl CardsPanel {
                 _ => Ok(false),
             };
             let _ = this.update(cx, |this, cx| {
-                this.paging.remove(&id);
+                this.export.paging.remove(&id);
                 match saved {
                     Ok(true) => this.pulses.fire(format!("card-{id}")),
                     Ok(false) => {}

@@ -19,20 +19,18 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Action, AnyElement, App, Bounds, Context, Entity, FocusHandle, IntoElement, KeyBinding, Pixels,
-    Point, Render, ScrollHandle, Subscription, Window, actions, div, prelude::*, px,
+    Render, ScrollHandle, Subscription, Window, actions, div, prelude::*, px,
 };
 use gpui_component::input::InputState;
 use gpui_component::{ActiveTheme, Theme};
 use kiln_core::pr_card::{self, Seen};
-use kiln_core::proposals;
-use kiln_core::scripts::card::{self as script, Step};
+use kiln_core::scripts::card::Step;
 use kiln_core::windows::WindowId;
 
-use crate::cards_model::{CardFilter, PanelState, PanelTarget, Preview, is_save};
+use crate::cards_model::{CardFilter, PanelState, PanelTarget, Preview};
 use crate::live_card::LivePanel;
 use crate::retro_view::RetroPanel;
 use crate::terminal_area::TerminalArea;
-use crate::terminal_view::OpenPath;
 use crate::tokens::{radius, space, text};
 use crate::ui::Pulses;
 use crate::wide_view::Look;
@@ -156,10 +154,7 @@ pub struct CardsPanel {
     retro: Entity<RetroPanel>,
     live: Entity<LivePanel>,
     view: PanelTarget,
-    /// The chip the panel grew from, when it grew from one.
-    origin: Option<&'static str>,
-    /// Where the element of a [`SESSION_BAR`] panel was pressed, in window coordinates.
-    pressed_at: Option<Point<Pixels>>,
+    panel_view: panel_view::State,
     state: PanelState,
     /// The card order on screen, kept while a card has the focus.
     shown: Vec<String>,
@@ -171,7 +166,6 @@ pub struct CardsPanel {
     focus_first: bool,
     /// A card that was asked for: it leads the list and takes the keyboard at the next draw.
     asked: Option<String>,
-    was_open: bool,
     pulses: Pulses,
     /// The text box of each open agent card, kept while the panel is closed; never saved.
     notes: HashMap<String, (Entity<InputState>, Subscription)>,
@@ -179,7 +173,7 @@ pub struct CardsPanel {
     lost: Vec<String>,
     /// The text of Script cards, read off the UI thread.
     scripts: HashMap<String, Result<Vec<Step>, String>>,
-    reading: HashSet<String>,
+    drafts: drafts::State,
     /// What each proposal card shows, with the card's `meta` it was read from.
     previews: HashMap<String, (serde_json::Value, Preview)>,
     /// The preview of each card whose end was on screen.
@@ -189,15 +183,13 @@ pub struct CardsPanel {
     names: HashMap<String, (Entity<InputState>, Subscription)>,
     /// Proposal cards with a save or an undo running.
     saving: HashSet<String>,
-    /// The Tickets whose usage line is grown into its counts.
-    usage_open: HashSet<String>,
+    list: list::State,
     /// Pull request cards with a button's call to GitHub running.
     answering: HashSet<String>,
-    paging: HashSet<String>,
+    export: export::State,
     /// When each pull request card's checks were last asked, and why that failed.
     checked: HashMap<String, (Instant, Option<String>)>,
-    /// A redraw is due for the next check.
-    recheck: bool,
+    pr_actions: pr_actions::State,
     look: Look,
     drawn_width: f32,
     viewer_focus: FocusHandle,
@@ -208,19 +200,7 @@ pub struct CardsPanel {
 
 impl CardsPanel {
     pub fn new(area: Entity<TerminalArea>, window: WindowId, cx: &mut Context<Self>) -> Self {
-        let sub = cx.observe(&area, |this, _, cx| {
-            let open = this.is_open(cx);
-            if open && !this.was_open {
-                this.focus_first = true;
-            }
-            this.was_open = open;
-            if !open {
-                this.state.answered.clear();
-                this.state.armed = None;
-                this.look = Look::default();
-            }
-            cx.notify();
-        });
+        let sub = cx.observe(&area, |this, _, cx| this.area_changed(cx));
         let live = cx.new(|cx| LivePanel::new(area.clone(), window, cx));
         let retro = cx.new(|_| RetroPanel::new(area.clone()));
         Self {
@@ -228,9 +208,8 @@ impl CardsPanel {
             area,
             window,
             live,
-            pressed_at: None,
+            panel_view: panel_view::State::default(),
             view: PanelTarget::Cards(CardFilter::All),
-            origin: None,
             state: PanelState::default(),
             shown: Vec::new(),
             card_focus: HashMap::new(),
@@ -238,22 +217,21 @@ impl CardsPanel {
             prior: None,
             focus_first: false,
             asked: None,
-            was_open: false,
             pulses: Pulses::default(),
             notes: HashMap::new(),
             lost: Vec::new(),
             scripts: HashMap::new(),
-            reading: HashSet::new(),
+            drafts: drafts::State::default(),
             previews: HashMap::new(),
             seen: HashMap::new(),
             scrolls: HashMap::new(),
             names: HashMap::new(),
             saving: HashSet::new(),
-            usage_open: HashSet::new(),
+            list: list::State::default(),
             answering: HashSet::new(),
-            paging: HashSet::new(),
+            export: export::State::default(),
             checked: HashMap::new(),
-            recheck: false,
+            pr_actions: pr_actions::State::default(),
             look: Look::default(),
             drawn_width: PANEL_WIDTH,
             viewer_focus: cx.focus_handle(),
@@ -264,12 +242,6 @@ impl CardsPanel {
     }
 
     /// Runs what a card button or key asked for.
-    ///
-    /// At `let shown = matches!(self.scripts.remove(&id), …`: Read again next time, so a refused
-    /// save shows what is there now.
-    ///
-    /// At `this.pulses.fire("counts");`: The card usually leaves the list, so the open count
-    /// confirms it.
     pub fn handle(&mut self, cmd: CardCmd, cx: &mut Context<Self>) {
         match cmd {
             CardCmd::Option { id, key } if self.pr_of(&id, cx).is_some() => {
@@ -282,9 +254,7 @@ impl CardsPanel {
                 self.state.held.remove(key);
             }
             CardCmd::Pressed { key, held } => {
-                if held || !self.state.held.insert(key) {
-                    cx.stop_propagation();
-                }
+                self.press_key(key, held, cx);
                 return;
             }
             CardCmd::Seen { id, fingerprint } => {
@@ -299,161 +269,56 @@ impl CardsPanel {
             CardCmd::Undo(id) => self.undo(id, cx),
             CardCmd::CopyText(id) => self.copy_text(&id, cx),
             CardCmd::SavePage(id) => self.save_page(id, cx),
-            CardCmd::OpenMock(path) => {
-                if let Err(e) = crate::webview::open_mock(&path) {
-                    self.area.update(cx, |a, acx| {
-                        a.set_notice(format!("Could not open the mock-up: {e}"), acx);
-                    });
-                }
-            }
+            CardCmd::OpenMock(path) => self.open_mock(&path, cx),
             CardCmd::Chat(id) => self.chat(id, cx),
             CardCmd::Option { id, key } => {
-                let proposed = self.area.read(cx).cards().iter().any(|c| {
-                    c.id == id && proposals::is_proposed(c) && (is_save(&key) || !c.is_open())
-                });
-                if proposed || self.saving.contains(&id) {
+                if !self.choose_option(id, key, cx) {
                     return;
                 }
-                if key == script::SAVE {
-                    let shown = matches!(self.scripts.remove(&id), Some(Ok(_)));
-                    if !shown {
-                        return;
-                    }
-                }
-                let resolved = self
-                    .area
-                    .update(cx, |a, acx| a.resolve_card_option(&id, &key, acx));
-                cx.spawn(async move |this, cx| {
-                    if resolved.recv_async().await == Ok(true) {
-                        let _ = this.update(cx, |this, cx| {
-                            this.pulses.fire("counts");
-                            cx.notify();
-                        });
-                    }
-                })
-                .detach();
             }
             CardCmd::Choose { id, key } => {
                 self.state.chosen.insert(id, key);
             }
             CardCmd::Send(_) | CardCmd::SendText(_) | CardCmd::Other(_) | CardCmd::Decline(_) => {
-                if let Some((id, key, text)) = self.answer_of(&cmd, cx) {
-                    self.send(id, &key, text, cx);
-                }
+                self.send_typed(&cmd, cx);
             }
-            CardCmd::Later(id) => self.area.update(cx, |a, acx| {
-                if let Some(c) = a.cards().iter().find(|c| c.id == id) {
-                    let on = !c.put_aside;
-                    a.put_card_aside(&id, on, acx);
-                }
-            }),
+            CardCmd::Later(id) => self.later(id, cx),
             CardCmd::SendNow(id) => self.area.update(cx, |a, acx| a.send_delivery_now(&id, acx)),
             CardCmd::CancelDelivery(id) => {
                 self.area.update(cx, |a, acx| a.cancel_delivery(&id, acx));
             }
             CardCmd::ToggleExpand(id) => self.state.toggle_expanded(&id),
             CardCmd::ToggleEvidence(id) => self.state.toggle_evidence(&id),
-            CardCmd::OpenFile { path, line } => {
-                self.area.update(cx, |a, acx| {
-                    let target = OpenPath {
-                        path,
-                        line,
-                        column: None,
-                    };
-                    a.open_at(&target, acx);
-                    a.set_cards_open(false, acx);
-                });
-            }
-            CardCmd::OpenDiff(id) => {
-                self.area.update(cx, |a, acx| {
-                    a.show_card_diff(&id, acx);
-                    a.set_cards_open(false, acx);
-                });
-            }
-            CardCmd::Escape(id) => {
-                if !self.look.back()
-                    && self.state.armed.take().is_none()
-                    && !self.state.collapse(&id)
-                {
-                    self.close(cx);
-                }
-            }
+            CardCmd::OpenFile { path, line } => self.open_file(path, line, cx),
+            CardCmd::OpenDiff(id) => self.open_diff(id, cx),
+            CardCmd::Escape(id) => self.escape(id, cx),
             CardCmd::Widen(id) => self.look.widen(&id),
             CardCmd::Press(shot) => self.look.press(shot),
-            CardCmd::TogglePart { id, index } => {
-                self.look
-                    .grown
-                    .take_if(|s| s.card == id && s.index >= result::PART_SHOTS);
-                self.state.toggle_part(&id, index);
-            }
+            CardCmd::TogglePart { id, index } => self.toggle_part(id, index),
             CardCmd::OpenTicket(ticket) => {
                 self.area.update(cx, |a, acx| a.open_ticket(&ticket, acx));
             }
-            CardCmd::ShowSession(session) => {
-                self.live.update(cx, |l, lcx| l.open_session(session, lcx));
-                self.switch(PanelTarget::Sessions, cx);
-            }
-            CardCmd::Focus(terminal) => {
-                self.area.update(cx, |a, acx| {
-                    a.activate(terminal, acx);
-                    a.set_cards_open(false, acx);
-                });
-            }
-            CardCmd::Open(id) => {
-                self.area.update(cx, |a, acx| {
-                    // The panel stays open beside a Ticket.
-                    if !a.open_card(&id, acx) {
-                        a.set_cards_open(false, acx);
-                    }
-                });
-            }
+            CardCmd::ShowSession(session) => self.open_live_session(session, cx),
+            CardCmd::Focus(terminal) => self.focus_terminal(terminal, cx),
+            CardCmd::Open(id) => self.open_card(id, cx),
         }
         cx.notify();
     }
 }
 
 impl Render for CardsPanel {
-    /// At `if std::mem::take(&mut self.focus_first)`: No card took the keyboard: the panel does, so
-    /// that Esc closes it.
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let listed = self.listed(cx);
         let tabs = self.render_tabs(!listed.is_empty(), cx);
-        let body = match self.view {
-            PanelTarget::Cards(_) => self.render_cards(&listed, window, cx),
-            PanelTarget::NeedsYou => {
-                let mut rows = self.render_needs(cx);
-                if rows.is_empty() {
-                    rows.push(quiet("Nothing needs you.", &theme));
-                }
-                scrolling(rows).into_any_element()
-            }
-            PanelTarget::Tickets => {
-                let mut rows = self.render_tickets(cx);
-                if rows.is_empty() {
-                    rows.push(quiet("No Tickets await you.", &theme));
-                }
-                scrolling(rows).into_any_element()
-            }
-            PanelTarget::Retro => self.retro.clone().into_any_element(),
-            PanelTarget::Sessions => self.live.clone().into_any_element(),
-        };
-        if std::mem::take(&mut self.focus_first) {
-            self.prior = window.focused(cx);
-            window.focus(&self.focus, cx);
-        }
+        let body = self.render_body(&listed, &theme, window, cx);
+        self.take_focus(window, cx);
 
         div()
             .id("cards-panel")
             .key_context("KilnPanel")
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &ClosePanel, window, cx| {
-                if this.look.back() {
-                    cx.notify();
-                } else {
-                    this.dismiss(window, cx);
-                }
-            }))
+            .on_action(cx.listener(|this, _: &ClosePanel, window, cx| this.close_panel(window, cx)))
             .occlude()
             .flex()
             .flex_col()

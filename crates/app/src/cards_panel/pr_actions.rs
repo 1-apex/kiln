@@ -7,6 +7,12 @@ use kiln_core::pr_card::{self, PrFacts, Seen};
 use super::{CHECKS_EVERY, CardsPanel};
 use crate::cards_model::successor;
 
+#[derive(Default)]
+pub(super) struct State {
+    /// A redraw is due for the next check.
+    pub(super) recheck: bool,
+}
+
 impl CardsPanel {
     /// The facts of the open pull request card `id`.
     pub(super) fn pr_of(&self, id: &str, cx: &App) -> Option<PrFacts> {
@@ -107,14 +113,14 @@ impl CardsPanel {
             next = Some(next.map_or(wait, |n| n.min(wait)));
         }
         if let Some(wait) = next
-            && !self.recheck
+            && !self.pr_actions.recheck
         {
-            self.recheck = true;
+            self.pr_actions.recheck = true;
             let timer = cx.background_executor().timer(wait);
             cx.spawn(async move |this, cx| {
                 timer.await;
                 let _ = this.update(cx, |this, cx| {
-                    this.recheck = false;
+                    this.pr_actions.recheck = false;
                     cx.notify();
                 });
             })

@@ -1,20 +1,26 @@
 use std::collections::HashSet;
 
-use gpui::{AnyElement, ClickEvent, Context, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, ClickEvent, Context, Div, SharedString, Window, div, prelude::*, px};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Selectable, Sizable};
+use gpui_component::{ActiveTheme, Selectable, Sizable, Theme};
 use kiln_core::cards::Card;
 use kiln_core::pr_card;
 use kiln_core::terminal::TerminalId;
 use kiln_core::time::OffsetDateTime;
 
-use super::{CardCmd, CardUi, CardsPanel, LIST_HEIGHT, render_card};
-use crate::cards_model::{CardFilter, hold_order, is_put_aside, open_counts, visible};
+use super::{CardCmd, CardUi, CardsPanel, LIST_HEIGHT, quiet, render_card};
+use crate::cards_model::{CardFilter, PanelTarget, hold_order, is_put_aside, open_counts, visible};
 use crate::motion::{pulse, staged};
 use crate::tokens::{HIT_TARGET, radius, space, text};
 use crate::usage_line::{Subject, usage_line};
+
+#[derive(Default)]
+pub(super) struct State {
+    /// The Tickets whose usage line is grown into its counts.
+    pub(super) usage_open: HashSet<String>,
+}
 
 impl CardsPanel {
     /// A compact row card for a waiting Session or Ticket.
@@ -106,18 +112,35 @@ impl CardsPanel {
             .collect()
     }
 
+    pub(super) fn render_body(
+        &mut self,
+        listed: &HashSet<String>,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match self.view {
+            PanelTarget::Cards(_) => self.render_cards(listed, window, cx),
+            PanelTarget::NeedsYou => {
+                let mut rows = self.render_needs(cx);
+                if rows.is_empty() {
+                    rows.push(quiet("Nothing needs you.", theme));
+                }
+                scrolling(rows).into_any_element()
+            }
+            PanelTarget::Tickets => {
+                let mut rows = self.render_tickets(cx);
+                if rows.is_empty() {
+                    rows.push(quiet("No Tickets await you.", theme));
+                }
+                scrolling(rows).into_any_element()
+            }
+            PanelTarget::Retro => self.retro.clone().into_any_element(),
+            PanelTarget::Sessions => self.live.clone().into_any_element(),
+        }
+    }
+
     /// The Cards view: filters, the "show resolved" and "this ticket only" switches, the cards.
-    ///
-    /// At `let reading = !self.focus_first`: The card being read never moves: new ones wait at the
-    /// end.
-    ///
-    /// At `let (aside, mut drawn): (Vec<&Card>, Vec<&Card>)`: Put-aside cards wait under their
-    /// fold, after the open ones.
-    ///
-    /// At `let usage = open_ticket`: Under the header of a Ticket's cards: what its Sessions used.
-    ///
-    /// At `for (rank, c) in (0_u32..).zip(&drawn)`: Decisions come first in `shown`, so the leading
-    /// card is also staged first.
     pub(super) fn render_cards(
         &mut self,
         listed: &HashSet<String>,
@@ -133,7 +156,62 @@ impl CardsPanel {
         let now = OffsetDateTime::now_utc();
         self.follow_replaced(&cards, window, cx);
         self.drop_stale_notes(&cards, cx);
-        let mut shown = visible(&cards, &self.state, open_ticket.as_deref());
+        let (shown, asked) = self.order_cards(&cards, open_ticket.as_deref(), window, cx);
+        let (drawn, fold_at, aside_count, list_height) = self.lay_out(&shown, window);
+        self.focus_listed(&shown, &drawn, asked.as_deref(), window, cx);
+        self.disarm_unfocused(window, cx);
+        self.watch_drawn(&drawn, cx);
+        let (decisions, infos) = open_counts(&cards);
+        let header = self.render_header(&cards, open_ticket.as_ref(), cx);
+        let usage = self.render_ticket_usage(open_ticket.as_ref(), window, cx);
+        let list = self.render_rows(
+            &cards,
+            &shown,
+            drawn,
+            fold_at,
+            aside_count,
+            now,
+            listed,
+            &theme,
+            window,
+            cx,
+        );
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(space::SM)
+            .child(
+                div()
+                    .relative()
+                    .text_size(text::SMALL)
+                    .text_color(theme.muted_foreground)
+                    .child(format!(
+                        "{decisions} decision{} and {infos} info open",
+                        if decisions == 1 { "" } else { "s" }
+                    ))
+                    .children(pulse(
+                        "cards-count-pulse",
+                        self.pulses.count("counts"),
+                        theme.success,
+                    )),
+            )
+            .child(header)
+            .children(usage)
+            .child(scrolling_within(list_height, list))
+            .into_any_element()
+    }
+
+    /// At `let reading = !self.focus_first`: The card being read never moves: new ones wait at the
+    /// end.
+    pub(super) fn order_cards<'a>(
+        &mut self,
+        cards: &'a [Card],
+        open_ticket: Option<&str>,
+        window: &Window,
+        cx: &App,
+    ) -> (Vec<&'a Card>, Option<String>) {
+        let mut shown = visible(cards, &self.state, open_ticket);
         let reading = !self.focus_first
             && self
                 .card_focus
@@ -147,6 +225,16 @@ impl CardsPanel {
             shown[..=i].rotate_right(1);
         }
         self.shown = shown.iter().map(|c| c.id.clone()).collect();
+        (shown, asked)
+    }
+
+    /// At `let (aside, mut drawn): (Vec<&Card>, Vec<&Card>)`: Put-aside cards wait under their
+    /// fold, after the open ones.
+    pub(super) fn lay_out<'a>(
+        &self,
+        shown: &[&'a Card],
+        window: &Window,
+    ) -> (Vec<&'a Card>, Option<usize>, usize, f32) {
         let (aside, mut drawn): (Vec<&Card>, Vec<&Card>) =
             shown.iter().copied().partition(|c| is_put_aside(c));
         let after_open = drawn.iter().rposition(|c| c.is_open()).map_or(0, |i| i + 1);
@@ -161,12 +249,23 @@ impl CardsPanel {
             fold_at = None;
             list_height = LIST_HEIGHT.max(window.viewport_size().height.as_f32() - 160.0);
         }
-        for c in &shown {
+        (drawn, fold_at, aside_count, list_height)
+    }
+
+    pub(super) fn focus_listed(
+        &mut self,
+        shown: &[&Card],
+        drawn: &[&Card],
+        asked: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for c in shown {
             self.card_focus
                 .entry(c.id.clone())
                 .or_insert_with(|| cx.focus_handle().tab_stop(true));
         }
-        if let Some(id) = &asked
+        if let Some(id) = asked
             && let Some(focus) = self.card_focus.get(id)
         {
             self.focus_first = false;
@@ -180,6 +279,9 @@ impl CardsPanel {
             self.prior = window.focused(cx);
             window.focus(first, cx);
         }
+    }
+
+    pub(super) fn disarm_unfocused(&mut self, window: &Window, cx: &App) {
         // The second press counts only on the card it was asked on, showing the same commit.
         if let Some((id, seen)) = &self.state.armed {
             let focused = self
@@ -191,14 +293,23 @@ impl CardsPanel {
                 self.state.armed = None;
             }
         }
+    }
+
+    pub(super) fn watch_drawn(&mut self, drawn: &[&Card], cx: &mut Context<Self>) {
         let watched: Vec<String> = drawn
             .iter()
             .filter(|c| c.is_open() && pr_card::is_pr(c))
             .map(|c| c.id.clone())
             .collect();
         self.watch_checks(&watched, cx);
-        let (decisions, infos) = open_counts(&cards);
+    }
 
+    pub(super) fn render_header(
+        &self,
+        cards: &[Card],
+        open_ticket: Option<&String>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let mut header = div().flex().flex_wrap().items_center().gap(space::SM);
         if !cards.is_empty() {
             let mut filters = div().flex().items_center().gap(space::XS);
@@ -229,7 +340,7 @@ impl CardsPanel {
                     })),
             );
         }
-        if let Some(t) = &open_ticket
+        if let Some(t) = open_ticket
             && !cards.is_empty()
         {
             header = header.child(
@@ -243,18 +354,26 @@ impl CardsPanel {
                     })),
             );
         }
+        header
+    }
 
-        let usage = open_ticket
-            .as_ref()
+    /// At `let usage = open_ticket`: Under the header of a Ticket's cards: what its Sessions used.
+    pub(super) fn render_ticket_usage(
+        &self,
+        open_ticket: Option<&String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        open_ticket
             .filter(|_| self.state.ticket_only)
             .and_then(|t| {
                 let subject = Subject::Ticket(t.clone());
                 let total = self.area.read(cx).usage_totals().get(&subject)?.clone();
                 let key = t.clone();
-                let grown = self.usage_open.contains(t);
+                let grown = self.list.usage_open.contains(t);
                 let toggle = cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if !this.usage_open.remove(&key) {
-                        this.usage_open.insert(key.clone());
+                    if !this.list.usage_open.remove(&key) {
+                        this.list.usage_open.insert(key.clone());
                     }
                     cx.notify();
                 });
@@ -268,8 +387,25 @@ impl CardsPanel {
                     window,
                     cx,
                 ))
-            });
+            })
+    }
 
+    /// At `for (rank, c) in (0_u32..).zip(&drawn)`: Decisions come first in `shown`, so the leading
+    /// card is also staged first.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_rows(
+        &mut self,
+        cards: &[Card],
+        shown: &[&Card],
+        drawn: Vec<&Card>,
+        fold_at: Option<usize>,
+        aside_count: usize,
+        now: OffsetDateTime,
+        listed: &HashSet<String>,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let mut list = Vec::new();
         for (n, message) in self.lost.iter().enumerate() {
             list.push(
@@ -326,7 +462,7 @@ impl CardsPanel {
                 name: self.names.get(&c.id).map(|(input, _)| input),
                 pulse: self.pulses.count(&format!("card-{}", c.id)),
             };
-            let card = render_card(&view, ui, &focus, window, &theme, cx, Self::on_card);
+            let card = render_card(&view, ui, &focus, window, theme, cx, Self::on_card);
             list.push(
                 staged(
                     div().flex_none().child(card),
@@ -354,30 +490,7 @@ impl CardsPanel {
                 div().flex().flex_none().child(toggle).into_any_element(),
             );
         }
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(space::SM)
-            .child(
-                div()
-                    .relative()
-                    .text_size(text::SMALL)
-                    .text_color(theme.muted_foreground)
-                    .child(format!(
-                        "{decisions} decision{} and {infos} info open",
-                        if decisions == 1 { "" } else { "s" }
-                    ))
-                    .children(pulse(
-                        "cards-count-pulse",
-                        self.pulses.count("counts"),
-                        theme.success,
-                    )),
-            )
-            .child(header)
-            .children(usage)
-            .child(scrolling_within(list_height, list))
-            .into_any_element()
+        list
     }
 }
 

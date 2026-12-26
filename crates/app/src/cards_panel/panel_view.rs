@@ -1,6 +1,9 @@
+use std::path::PathBuf;
+
 #[cfg(test)]
 use gpui::Entity;
 use gpui::{App, Context, Pixels, Point, Window};
+use kiln_core::terminal::TerminalId;
 use kiln_core::time::OffsetDateTime;
 
 use super::{CardsPanel, PANEL_WIDTH};
@@ -9,9 +12,96 @@ use crate::cards_model::{CardFilter, PanelTarget, card_view, is_put_aside, visib
 use crate::live_card::LivePanel;
 use crate::motion::settle;
 use crate::retro_view::RetroPanel;
+use crate::terminal_view::OpenPath;
 use crate::wide_view::{Look, Shot, panel_width};
 
+#[derive(Default)]
+pub(super) struct State {
+    /// The chip the panel grew from, when it grew from one.
+    pub(super) origin: Option<&'static str>,
+    /// Where the element of a [`SESSION_BAR`] panel was pressed, in window coordinates.
+    pub(super) pressed_at: Option<Point<Pixels>>,
+    pub(super) was_open: bool,
+}
+
 impl CardsPanel {
+    pub(super) fn area_changed(&mut self, cx: &mut Context<Self>) {
+        let open = self.is_open(cx);
+        if open && !self.panel_view.was_open {
+            self.focus_first = true;
+        }
+        self.panel_view.was_open = open;
+        if !open {
+            self.state.answered.clear();
+            self.state.armed = None;
+            self.look = Look::default();
+        }
+        cx.notify();
+    }
+
+    /// At `if std::mem::take(&mut self.focus_first)`: No card took the keyboard: the panel does, so
+    /// that Esc closes it.
+    pub(super) fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.focus_first) {
+            self.prior = window.focused(cx);
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    pub(super) fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.look.back() {
+            cx.notify();
+        } else {
+            self.dismiss(window, cx);
+        }
+    }
+
+    pub(super) fn open_live_session(&mut self, session: String, cx: &mut Context<Self>) {
+        self.live.update(cx, |l, lcx| l.open_session(session, lcx));
+        self.switch(PanelTarget::Sessions, cx);
+    }
+
+    pub(super) fn open_file(&self, path: PathBuf, line: Option<u32>, cx: &mut Context<Self>) {
+        self.area.update(cx, |a, acx| {
+            let target = OpenPath {
+                path,
+                line,
+                column: None,
+            };
+            a.open_at(&target, acx);
+            a.set_cards_open(false, acx);
+        });
+    }
+
+    pub(super) fn open_diff(&self, id: String, cx: &mut Context<Self>) {
+        self.area.update(cx, |a, acx| {
+            a.show_card_diff(&id, acx);
+            a.set_cards_open(false, acx);
+        });
+    }
+
+    pub(super) fn focus_terminal(&self, terminal: TerminalId, cx: &mut Context<Self>) {
+        self.area.update(cx, |a, acx| {
+            a.activate(terminal, acx);
+            a.set_cards_open(false, acx);
+        });
+    }
+
+    pub(super) fn open_card(&self, id: String, cx: &mut Context<Self>) {
+        self.area.update(cx, |a, acx| {
+            // The panel stays open beside a Ticket.
+            if !a.open_card(&id, acx) {
+                a.set_cards_open(false, acx);
+            }
+        });
+    }
+
+    pub(super) fn escape(&mut self, id: String, cx: &mut Context<Self>) {
+        if !self.look.back() && self.state.armed.take().is_none() && !self.state.collapse(&id) {
+            self.close(cx);
+        }
+    }
+
     pub fn is_open(&self, cx: &App) -> bool {
         let a = self.area.read(cx);
         a.cards_open() && a.cards_window() == self.window
@@ -19,7 +109,7 @@ impl CardsPanel {
 
     /// The chip the panel hangs from.
     pub fn origin(&self) -> Option<&'static str> {
-        self.origin
+        self.panel_view.origin
     }
 
     /// Open and showing this view.
@@ -34,7 +124,7 @@ impl CardsPanel {
         origin: Option<&'static str>,
         cx: &mut Context<Self>,
     ) {
-        self.origin = origin;
+        self.panel_view.origin = origin;
         self.switch(target, cx);
         let window = self.window;
         self.area.update(cx, |a, acx| a.open_cards_in(window, acx));
@@ -104,7 +194,7 @@ impl CardsPanel {
 
     /// Where the panel grown from a Session bar button hangs.
     pub fn pressed_at(&self) -> Option<Point<Pixels>> {
-        self.pressed_at
+        self.panel_view.pressed_at
     }
 
     #[cfg(test)]
@@ -141,20 +231,20 @@ impl CardsPanel {
         cx: &mut Context<Self>,
     ) {
         let same = self.showing(PanelTarget::Sessions, cx)
-            && self.origin == Some(origin)
+            && self.panel_view.origin == Some(origin)
             && self.live.read(cx).opened(cx).as_ref() == Some(&session);
         if same {
             self.dismiss(window, cx);
             return;
         }
-        self.pressed_at = at;
+        self.panel_view.pressed_at = at;
         self.live.update(cx, |l, lcx| l.open_session(session, lcx));
         self.show(PanelTarget::Sessions, Some(origin), cx);
     }
 
     /// The Sessions view on the card of `session`, with the keyboard on it.
     pub fn show_asked(&mut self, session: String, cx: &mut Context<Self>) {
-        self.pressed_at = None;
+        self.panel_view.pressed_at = None;
         self.live.update(cx, |l, lcx| l.ask(session, lcx));
         self.show(PanelTarget::Sessions, None, cx);
     }
@@ -163,7 +253,7 @@ impl CardsPanel {
     ///
     /// At `Some(c) if !c.is_open() =>`: Listed although it is resolved, like one answered here.
     pub fn show_card(&mut self, id: String, cx: &mut Context<Self>) {
-        self.pressed_at = None;
+        self.panel_view.pressed_at = None;
         self.show(PanelTarget::Cards(CardFilter::All), None, cx);
         let card = self.area.read(cx).cards().iter().find(|c| c.id == id);
         match card {
@@ -186,7 +276,7 @@ impl CardsPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let open = self.is_open(cx) && self.origin == Some(origin);
+        let open = self.is_open(cx) && self.panel_view.origin == Some(origin);
         if open {
             self.dismiss(window, cx);
         }
