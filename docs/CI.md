@@ -90,6 +90,6 @@ Builds do not persist. The shared compile cache and the cargo home do: no clean-
 
 ## Package builds
 
-`gh workflow run package.yml --ref <branch>`. It runs only by hand and only for the owner, one run at a time (a newer waiting run replaces an older waiting one). The runners of one machine share a release build folder (`package-target`, beside the runner folders). Dependencies stay built there where the folder is kept (see Ephemeral builds); Kiln's own crates are rebuilt each run. A run with `publish` ticked builds from nothing. Installers are kept as run artifacts for 14 days.
+`gh workflow run package.yml --ref <branch>`. It runs only by hand and only for the owner, one run at a time (a newer waiting run replaces an older waiting one). The runners of one machine share a release build folder (`package-target`, beside the runner folders). Dependencies stay built there unless a job empties it (see Ephemeral builds); Kiln's own crates are rebuilt each run. A run with `publish` ticked builds from nothing. Installers are kept as run artifacts for 14 days.
 
 No Docker: it cannot build the macOS or the Windows MSVC installers, the build is already reused outside a container, and giving `kiln-ci` access to Docker would be as good as root.

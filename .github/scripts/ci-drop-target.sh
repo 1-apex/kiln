@@ -40,9 +40,17 @@ read -r compiled errors <<< "$now"
 rm -rf target spike/target
 deleted="target/ spike/target/"
 for folder in "$@"; do
-    [ -d "$folder" ] || continue
-    find "$folder" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-    if left=$(ls -A "$folder") && [ -z "$left" ]; then
+    resolved=
+    [ -z "$folder" ] || resolved=$(cd -- "$folder" 2> /dev/null && pwd -P)
+    case ${resolved##*/} in
+        package-target | target) ;;
+        *)
+            echo "::warning::$folder is skipped: only an existing package-target or target folder is emptied"
+            continue
+            ;;
+    esac
+    find "$resolved" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+    if left=$(ls -A "$resolved") && [ -z "$left" ]; then
         deleted="$deleted, the contents of $folder"
     else
         echo "::warning::$folder could not be emptied, files remain in it"

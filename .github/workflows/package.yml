@@ -102,7 +102,7 @@ jobs:
       # One release build folder per machine, shared by its runners, so a package run is warm
       # whichever runner takes it (cargo locks it). A run that publishes builds from nothing.
       # Cargo judges freshness by file times, and each runner has its own checkout: without the touch,
-      # one whose files are older than another runner's build would pack that build. Dependencies stay unless the job's last step deletes the folder.
+      # one whose files are older than another runner's build would pack that build. Dependencies stay unless the job's last step empties the folder.
       - name: build folder
         env:
           PUBLISH: ${{ inputs.publish }}
