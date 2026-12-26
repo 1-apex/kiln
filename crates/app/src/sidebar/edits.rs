@@ -1,8 +1,15 @@
 use super::TicketsSidebar;
 use super::detail::existing_doc;
 use super::open::open_in_default_app;
+use crate::motion::busy_after;
 use crate::terminal_area::DocTarget;
+use crate::tokens::space;
+use crate::tokens::text;
+use gpui::AnyElement;
 use gpui::Context;
+use gpui::div;
+use gpui::prelude::*;
+use gpui_component::ActiveTheme;
 use kiln_core::session::Binding;
 use kiln_core::ticket::AGENT_READY_LABEL;
 use kiln_core::ticket::Priority;
@@ -19,6 +26,22 @@ pub(super) fn allowed_by_line(by: &TicketId) -> String {
 }
 
 impl TicketsSidebar {
+    pub(super) fn render_saving(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        self.writes.busy().then(|| {
+            busy_after(
+                div()
+                    .flex_none()
+                    .px(space::SM)
+                    .py(space::XS)
+                    .text_size(text::SMALL)
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Saving\u{2026}"),
+                "sidebar-saving",
+            )
+            .into_any_element()
+        })
+    }
+
     pub fn save_title(&mut self, text: &str, cx: &mut Context<Self>) {
         if text.is_empty() {
             if let Some(d) = &mut self.detail {

@@ -41,7 +41,7 @@ use kiln_core::index::Index;
 use kiln_core::index::IndexService;
 use kiln_core::session::SessionRecord;
 use kiln_core::ticket::Priority;
-use kiln_core::ticket::State;
+use kiln_core::ticket::State as TicketState;
 use kiln_core::ticket::TicketId;
 use kiln_core::ticket::allow_agent_ready;
 use kiln_core::ticket::create_ticket_with;
@@ -50,11 +50,123 @@ use kiln_core::ticket::now_utc;
 use std::ops::Range;
 use std::sync::atomic::Ordering;
 
+use crate::terminal_area::TerminalArea;
+use gpui::ScrollStrategy;
+use gpui::Subscription;
+use gpui::Window;
+use kiln_core::Workspace;
+use kiln_core::session::workspace_key_of;
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+pub(super) struct State {
+    pub(super) ws_key: String,
+    pub(super) retention_days: u32,
+    pub(super) groups: Groups,
+    pub(super) collapsed: HashSet<Group>,
+    pub(super) show_all_done: bool,
+    pub(super) loading: bool,
+    pub(super) reload: bool,
+    pub(super) loaded_once: bool,
+    pub(super) dirty: Arc<AtomicBool>,
+    /// Keeps the `tickets/` watcher alive.
+    pub(super) service: Option<IndexService>,
+}
+
+impl State {
+    pub(super) fn new(ws: &Workspace, retention_days: u32) -> Self {
+        Self {
+            ws_key: workspace_key_of(ws),
+            retention_days,
+            groups: Groups::default(),
+            collapsed: HashSet::new(),
+            show_all_done: false,
+            loading: false,
+            reload: false,
+            loaded_once: false,
+            dirty: Arc::new(AtomicBool::new(false)),
+            service: None,
+        }
+    }
+}
+
 impl TicketsSidebar {
+    pub(super) fn watch_inputs(
+        inputs: [&Entity<InputState>; 6],
+        subs: &mut Vec<Subscription>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for state in inputs {
+            subs.push(cx.subscribe_in(
+                state,
+                window,
+                |this: &mut Self, input, ev: &InputEvent, _, cx| this.input_event(input, ev, cx),
+            ));
+        }
+    }
+
+    pub(super) fn tickets_changed(&mut self, cx: &mut Context<Self>) {
+        // An approval of agent-ready changes no Ticket, so the snapshot misses it.
+        self.refresh_ghost(cx);
+        self.refresh(cx);
+    }
+
+    pub(super) fn sessions_changed(&mut self, area: &Entity<TerminalArea>, cx: &mut Context<Self>) {
+        let all = area.read(cx).sessions().to_vec();
+        self.set_sessions(&all, cx);
+    }
+
+    pub(super) fn apply_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (input, value) in std::mem::take(&mut self.pending_values) {
+            input.update(cx, |s, cx| s.set_value(value, window, cx));
+        }
+        if let Some(target) = self.focus_request.take() {
+            match target {
+                FocusTarget::Quick => self.quick.update(cx, |s, cx| s.focus(window, cx)),
+                FocusTarget::Filter => self.filter.update(cx, |s, cx| s.focus(window, cx)),
+                FocusTarget::List => window.focus(&self.list_focus, cx),
+            }
+        }
+    }
+
+    pub(super) fn reveal_selected(&mut self) {
+        if self.scroll_to_selected && self.detail.is_none() {
+            self.scroll_to_selected = false;
+            if let Some(sel) = &self.selected
+                && let Some(ix) = self
+                    .items
+                    .iter()
+                    .position(|i| matches!(i, Item::Row(r) if r.id.eq_ignore_ascii_case(sel)))
+            {
+                self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+            }
+        }
+    }
+
+    pub(super) fn render_notice(&self, cx: &Context<Self>) -> Option<gpui::Div> {
+        self.notice.as_ref().map(|n| {
+            div()
+                .flex_none()
+                .px(space::SM)
+                .py(space::XS)
+                .text_size(text::SMALL)
+                .text_color(cx.theme().danger)
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child(n.clone())
+        })
+    }
+
     /// Starts the `tickets/` watcher (off the UI thread: its first sync reads every file) and the
     /// light loop that turns its flag into a refresh.
     pub(super) fn start_watching(&mut self, cx: &mut Context<Self>) {
-        let (ws, dirs, dirty) = (self.ws.clone(), self.dirs.clone(), self.dirty.clone());
+        let (ws, dirs, dirty) = (
+            self.ws.clone(),
+            self.dirs.clone(),
+            self.list_state.dirty.clone(),
+        );
         cx.spawn(async move |this, cx| {
             let flag = dirty.clone();
             let started = cx
@@ -65,7 +177,7 @@ impl TicketsSidebar {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match started {
-                Ok(service) => this.service = Some(service),
+                Ok(service) => this.list_state.service = Some(service),
                 Err(e) => {
                     this.notice = Some(format!("Not watching ticket files: {e}"));
                     cx.notify();
@@ -73,9 +185,9 @@ impl TicketsSidebar {
             });
             loop {
                 cx.background_executor().timer(WATCH_CHECK).await;
-                let Ok(flagged) =
-                    this.update(cx, |this, _| this.dirty.swap(false, Ordering::Relaxed))
-                else {
+                let Ok(flagged) = this.update(cx, |this, _| {
+                    this.list_state.dirty.swap(false, Ordering::Relaxed)
+                }) else {
                     break;
                 };
                 if flagged && this.update(cx, |this, cx| this.refresh(cx)).is_err() {
@@ -87,20 +199,24 @@ impl TicketsSidebar {
     }
 
     pub fn set_retention_days(&mut self, days: u32, cx: &mut Context<Self>) {
-        if self.retention_days != days {
-            self.retention_days = days;
+        if self.list_state.retention_days != days {
+            self.list_state.retention_days = days;
             self.regroup(cx);
         }
     }
 
     /// Re-reads the index (syncing it first) on a background thread.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.loading {
-            self.reload = true;
+        if self.list_state.loading {
+            self.list_state.reload = true;
             return;
         }
-        self.loading = true;
-        let (ws, dirs, key) = (self.ws.clone(), self.dirs.clone(), self.ws_key.clone());
+        self.list_state.loading = true;
+        let (ws, dirs, key) = (
+            self.ws.clone(),
+            self.dirs.clone(),
+            self.list_state.ws_key.clone(),
+        );
         cx.spawn(async move |this, cx| {
             let snap = cx
                 .background_executor()
@@ -116,8 +232,8 @@ impl TicketsSidebar {
         snap: Result<Snapshot, String>,
         cx: &mut Context<Self>,
     ) {
-        self.loading = false;
-        self.loaded_once = true;
+        self.list_state.loading = false;
+        self.list_state.loaded_once = true;
         match snap {
             Ok(snap) => {
                 self.notice = None;
@@ -133,7 +249,7 @@ impl TicketsSidebar {
             Err(e) => self.notice = Some(format!("Could not read the ticket index: {e}")),
         }
         cx.notify();
-        if std::mem::take(&mut self.reload) {
+        if std::mem::take(&mut self.list_state.reload) {
             self.refresh(cx);
         }
     }
@@ -141,7 +257,7 @@ impl TicketsSidebar {
     pub(super) fn set_sessions(&mut self, all: &[SessionRecord], cx: &mut Context<Self>) {
         let own: Vec<SessionRecord> = all
             .iter()
-            .filter(|s| s.workspace == self.ws_key)
+            .filter(|s| s.workspace == self.list_state.ws_key)
             .cloned()
             .collect();
         if own != self.snapshot.sessions {
@@ -152,25 +268,29 @@ impl TicketsSidebar {
 
     pub(super) fn regroup(&mut self, cx: &mut Context<Self>) {
         let filter = self.filter.read(cx).value().to_string();
-        self.groups = build(
+        self.list_state.groups = build(
             &self.snapshot,
             &BuildOptions {
                 filter: &filter,
-                retention_days: self.retention_days,
-                show_all_done: self.show_all_done,
+                retention_days: self.list_state.retention_days,
+                show_all_done: self.list_state.show_all_done,
                 now: now_utc().unix_timestamp(),
             },
         );
-        self.items = flatten(&self.groups, &self.collapsed, self.show_all_done);
+        self.items = flatten(
+            &self.list_state.groups,
+            &self.list_state.collapsed,
+            self.list_state.show_all_done,
+        );
         cx.notify();
     }
 
     pub fn groups(&self) -> &Groups {
-        &self.groups
+        &self.list_state.groups
     }
 
     pub fn loaded(&self) -> bool {
-        self.loaded_once && !self.loading
+        self.list_state.loaded_once && !self.list_state.loading
     }
 
     pub fn selected(&self) -> Option<&str> {
@@ -180,7 +300,8 @@ impl TicketsSidebar {
     /// Whether the row for `id` shows the running-Session dot.
     pub fn row_running(&self, id: &str) -> bool {
         Group::ALL.iter().any(|g| {
-            self.groups
+            self.list_state
+                .groups
                 .rows(*g)
                 .iter()
                 .any(|r| r.id.eq_ignore_ascii_case(id) && r.running)
@@ -214,7 +335,7 @@ impl TicketsSidebar {
                     self.add_label(&text, cx);
                 } else if input == &self.reason {
                     let text = self.reason.read(cx).value().trim().to_owned();
-                    self.set_state(State::Done, Some(text), cx);
+                    self.set_state(TicketState::Done, Some(text), cx);
                 }
             }
             _ => {}
@@ -246,14 +367,14 @@ impl TicketsSidebar {
     }
 
     pub(super) fn toggle_group(&mut self, group: Group, cx: &mut Context<Self>) {
-        if !self.collapsed.remove(&group) {
-            self.collapsed.insert(group);
+        if !self.list_state.collapsed.remove(&group) {
+            self.list_state.collapsed.insert(group);
         }
         self.regroup(cx);
     }
 
     pub fn set_show_all_done(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.show_all_done = on;
+        self.list_state.show_all_done = on;
         self.regroup(cx);
     }
 
@@ -270,7 +391,7 @@ impl TicketsSidebar {
     /// At `if this.quick.read(cx).value().trim() == typed`: Not when the next line is already being
     /// typed.
     ///
-    /// At `this.collapsed.clear();`: A collapsed group would hide the new row.
+    /// At `this.list_state.collapsed.clear();`: A collapsed group would hide the new row.
     pub fn quick_create(&mut self, text: &str, as_child: bool, cx: &mut Context<Self>) {
         let Some(parsed) = parse_quick_create(text) else {
             self.notice = Some("Type a title first.".into());
@@ -330,7 +451,7 @@ impl TicketsSidebar {
                         let filter = this.filter.clone();
                         this.set_input(&filter, "");
                     }
-                    this.collapsed.clear();
+                    this.list_state.collapsed.clear();
                     this.refresh(cx);
                 }
                 Err(e) => this.notice = Some(format!("Could not create the ticket: {e}")),
@@ -341,7 +462,7 @@ impl TicketsSidebar {
     pub(super) fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let count = self.items.len();
-        let empty = count == 0 && self.loaded_once;
+        let empty = count == 0 && self.list_state.loaded_once;
         div()
             .size_full()
             .flex()
@@ -378,7 +499,7 @@ impl TicketsSidebar {
                     }))
                     .flex_1()
                     .min_h_0()
-                    .child(if !self.loaded_once {
+                    .child(if !self.list_state.loaded_once {
                         busy_after(
                             div()
                                 .p(space::MD)

@@ -23,6 +23,12 @@ use kiln_core::ticket::TicketId;
 use kiln_core::ticket::ghost_state;
 use kiln_core::ticket::resolve_repo;
 
+#[derive(Default)]
+pub(super) struct State {
+    /// Reads of the open Ticket's repository and approval started so far.
+    pub(super) ghost_reads: u64,
+}
+
 impl TicketsSidebar {
     /// Sets the open Ticket's own `repo`; `None` leaves it to the parents.
     pub fn set_repo(&mut self, repo: Option<String>, cx: &mut Context<Self>) {
@@ -52,13 +58,13 @@ impl TicketsSidebar {
     pub(crate) fn refresh_ghost(&mut self, cx: &mut Context<Self>) {
         let Some(d) = &self.detail else { return };
         let (dirs, ws, ticket) = (self.dirs.clone(), self.ws.clone(), d.ticket.clone());
-        self.ghost_reads += 1;
-        let read = self.ghost_reads;
+        self.repo_state.ghost_reads += 1;
+        let read = self.repo_state.ghost_reads;
         let job = cx.background_spawn(async move { ghost_state(&dirs, &ws, &ticket) });
         cx.spawn(async move |this, cx| {
             let state = job.await;
             let _ = this.update(cx, |this, cx| {
-                if read != this.ghost_reads {
+                if read != this.repo_state.ghost_reads {
                     return;
                 }
                 if let Some(d) = &mut this.detail {

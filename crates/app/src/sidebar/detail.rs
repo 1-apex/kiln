@@ -104,6 +104,19 @@ impl TicketsSidebar {
         cx.notify();
     }
 
+    pub(super) fn open_from_area(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.open_detail(id, cx);
+    }
+
+    pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
+        if self.detail.is_some() {
+            self.close_detail(cx);
+        } else {
+            self.focus_request = Some(FocusTarget::List);
+            cx.notify();
+        }
+    }
+
     /// Opens the detail view of the Ticket `id` (a no-op when the index does not know it).
     ///
     /// At `let timeline = match &self.detail`: The same Ticket opened again keeps its timeline as

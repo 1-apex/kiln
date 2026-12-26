@@ -1,5 +1,6 @@
 use super::COMMENTS_SHOWN;
 use super::TicketsSidebar;
+use super::detail::Detail;
 use super::edits::allowed_by_line;
 use crate::markdown::DocRender;
 use crate::markdown::render_doc;
@@ -39,6 +40,7 @@ use gpui_component::switch::Switch;
 use kiln_core::session::SessionState;
 use kiln_core::ticket::Priority;
 use kiln_core::ticket::State;
+use kiln_core::ticket::Ticket;
 use kiln_core::ticket::is_agent_ready_label;
 use kiln_core::workdoc::DocKind;
 use kiln_core::workdoc::WorkingDoc;
@@ -76,17 +78,12 @@ pub(super) fn pulsing(
 }
 
 impl TicketsSidebar {
-    /// At `let subject = Subject::Ticket(d.id.to_string());`: What its Sessions used, as of the
-    /// last poll.
-    ///
-    /// At `s = s.child`: Running Sessions lead; ended ones stay quiet.
     pub(super) fn render_detail(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let Some(d) = &self.detail else {
             return div().into_any_element();
         };
         let t = &d.ticket;
-        let rel = relations(&self.snapshot, &d.id);
         let mut col = div()
             .id("ticket-detail")
             .flex_1()
@@ -96,7 +93,27 @@ impl TicketsSidebar {
             .gap(space::SM)
             .p(space::SM);
 
-        let mut title = pulsing(&self.pulses, "title", &theme, div())
+        col = col.child(self.render_title(d, &theme));
+        col = col.child(self.render_states(t, &theme, cx));
+        col = col.child(self.render_close_reason(d, &theme, window, cx));
+        col = col.child(self.render_priority(t, &theme, cx));
+        col = col.child(self.render_agent_ready(d, &theme, cx));
+        col = col.child(self.render_repo(d, window, cx));
+        col = col.child(self.render_result_cards(d, &theme, cx));
+        col = col.children(self.render_labels(t, &theme, cx));
+        col = col.children(self.render_relations(d, &theme, cx));
+        col = col.child(self.render_actions(d, cx));
+        col = col.children(Self::render_error(d, &theme));
+        col = col.children(self.render_usage(d, window, cx));
+        col = col.child(d.timeline.clone());
+        col = col.children(self.render_sessions(d, &theme));
+        col = col.children(Self::render_body(d, &theme));
+        col = col.children(self.render_comments(t, &theme));
+        Self::render_frame(d, col, &theme, cx)
+    }
+
+    fn render_title(&self, d: &Detail, theme: &gpui_component::Theme) -> gpui::Div {
+        let mut title = pulsing(&self.pulses, "title", theme, div())
             .flex()
             .flex_col()
             .gap(space::XS)
@@ -109,9 +126,16 @@ impl TicketsSidebar {
                     .child("Title changed on disk; your text is kept. Enter saves it."),
             );
         }
-        col = col.child(title);
+        title
+    }
 
-        let mut states = pulsing(&self.pulses, "state", &theme, div())
+    fn render_states(
+        &self,
+        t: &Ticket,
+        theme: &gpui_component::Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let mut states = pulsing(&self.pulses, "state", theme, div())
             .flex()
             .flex_wrap()
             .items_center()
@@ -137,7 +161,16 @@ impl TicketsSidebar {
                     })),
             );
         }
-        col = col.child(states);
+        states
+    }
+
+    fn render_close_reason(
+        &self,
+        d: &Detail,
+        theme: &gpui_component::Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let reason = div()
             .flex()
             .flex_col()
@@ -175,7 +208,7 @@ impl TicketsSidebar {
         let mut close = div().flex().flex_col();
         close = close.child(expand("close-reason", d.closing, reason, window, cx));
         if !d.closing
-            && let Some(r) = &t.close_reason
+            && let Some(r) = &d.ticket.close_reason
         {
             close = close.child(
                 div()
@@ -184,9 +217,16 @@ impl TicketsSidebar {
                     .child(format!("Closed: {r}")),
             );
         }
-        col = col.child(close);
+        close
+    }
 
-        let mut prio = pulsing(&self.pulses, "priority", &theme, div())
+    fn render_priority(
+        &self,
+        t: &Ticket,
+        theme: &gpui_component::Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let mut prio = pulsing(&self.pulses, "priority", theme, div())
             .flex()
             .flex_wrap()
             .items_center()
@@ -218,60 +258,76 @@ impl TicketsSidebar {
                     })),
             );
         }
-        col = col.child(prio);
+        prio
+    }
 
-        let labelled = t.labels.iter().any(|l| is_agent_ready_label(l));
-        col = col.child(
-            pulsing(&self.pulses, "agent-ready", &theme, div())
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .min_h(HIT_TARGET)
-                        .flex()
-                        .items_center()
-                        .gap(space::XS)
-                        .child(
-                            Switch::new("agent-ready")
-                                .label("agent-ready: a Ghost may work on this")
-                                .checked(d.agent_ready == Some(true))
-                                .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                    this.set_agent_ready(*on, cx);
-                                })),
-                        )
-                        .children(d.allowed_by.as_ref().map(|by| {
-                            div()
-                                .text_size(text::SMALL)
-                                .text_color(theme.muted_foreground)
-                                .child(allowed_by_line(by))
-                        })),
-                )
-                .children((labelled && d.agent_ready == Some(false)).then(|| {
-                    div()
-                        .text_size(text::SMALL)
-                        .text_color(theme.muted_foreground)
-                        .child(
-                            "Labelled, but not allowed for this repository and folder. Switch \
-                             it on to allow it.",
-                        )
-                })),
-        );
-        col = col.child(self.render_repo(d, window, cx));
-
-        col = col.child(
-            pulsing(&self.pulses, "result-cards", &theme, div()).child(
-                Checkbox::new("result-cards")
+    fn render_agent_ready(
+        &self,
+        d: &Detail,
+        theme: &gpui_component::Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let labelled = d.ticket.labels.iter().any(|l| is_agent_ready_label(l));
+        pulsing(&self.pulses, "agent-ready", theme, div())
+            .flex()
+            .flex_col()
+            .child(
+                div()
                     .min_h(HIT_TARGET)
-                    .py(space::XS)
-                    .label("Result cards")
-                    .checked(d.result_cards)
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.set_result_cards(*checked, cx);
+                    .flex()
+                    .items_center()
+                    .gap(space::XS)
+                    .child(
+                        Switch::new("agent-ready")
+                            .label("agent-ready: a Ghost may work on this")
+                            .checked(d.agent_ready == Some(true))
+                            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                this.set_agent_ready(*on, cx);
+                            })),
+                    )
+                    .children(d.allowed_by.as_ref().map(|by| {
+                        div()
+                            .text_size(text::SMALL)
+                            .text_color(theme.muted_foreground)
+                            .child(allowed_by_line(by))
                     })),
-            ),
-        );
+            )
+            .children((labelled && d.agent_ready == Some(false)).then(|| {
+                div()
+                    .text_size(text::SMALL)
+                    .text_color(theme.muted_foreground)
+                    .child(
+                        "Labelled, but not allowed for this repository and folder. Switch \
+                             it on to allow it.",
+                    )
+            }))
+    }
 
-        let mut labels = pulsing(&self.pulses, "labels", &theme, div())
+    fn render_result_cards(
+        &self,
+        d: &Detail,
+        theme: &gpui_component::Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        pulsing(&self.pulses, "result-cards", theme, div()).child(
+            Checkbox::new("result-cards")
+                .min_h(HIT_TARGET)
+                .py(space::XS)
+                .label("Result cards")
+                .checked(d.result_cards)
+                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                    this.set_result_cards(*checked, cx);
+                })),
+        )
+    }
+
+    fn render_labels(
+        &self,
+        t: &Ticket,
+        theme: &gpui_component::Theme,
+        cx: &mut Context<Self>,
+    ) -> [gpui::Div; 2] {
+        let mut labels = pulsing(&self.pulses, "labels", theme, div())
             .flex()
             .flex_wrap()
             .items_center()
@@ -296,10 +352,18 @@ impl TicketsSidebar {
                     .child(format!("{l} x")),
             );
         }
-        col = col
-            .child(labels)
-            .child(div().w(px(150.0)).child(Input::new(&self.label)));
+        [labels, div().w(px(150.0)).child(Input::new(&self.label))]
+    }
 
+    fn render_relations(
+        &self,
+        d: &Detail,
+        theme: &gpui_component::Theme,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui::Div> {
+        let t = &d.ticket;
+        let rel = relations(&self.snapshot, &d.id);
+        let mut rows = Vec::new();
         let groups: [(&'static str, Vec<String>); 5] = [
             ("Blocks", t.blocks.iter().map(ToString::to_string).collect()),
             ("Blocked by", rel.blocked_by),
@@ -330,88 +394,96 @@ impl TicketsSidebar {
             for id in ids {
                 r = r.child(self.relation_link(label, &id, cx));
             }
-            col = col.child(r);
+            rows.push(r);
         }
+        rows
+    }
 
-        col = col.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(space::XS)
-                .child(
-                    Button::new("start-session")
-                        .small()
-                        .h(HIT_TARGET)
-                        .primary()
-                        .label("Start Session")
-                        .on_click(
-                            cx.listener(|this, _: &ClickEvent, _, cx| this.start_session(cx)),
-                        ),
-                )
-                .child(
-                    Button::new("working-doc")
-                        .small()
-                        .h(HIT_TARGET)
-                        .ghost()
-                        .label(if d.doc.is_some() {
-                            "Working Doc"
-                        } else {
-                            "Create Working Doc"
-                        })
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            let create = this.detail.as_ref().is_some_and(|d| d.doc.is_none());
-                            this.open_working_doc(create, cx);
-                        })),
-                )
-                .children(match &d.doc {
-                    Some(WorkingDoc::File {
-                        path,
-                        kind: DocKind::Html,
-                    }) => {
-                        let path = path.clone();
-                        Some(
-                            Button::new("working-doc-source")
-                                .small()
-                                .h(HIT_TARGET)
-                                .ghost()
-                                .label("Open as file")
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    this.open_doc_as_file(&path, cx)
-                                })),
-                        )
-                    }
-                    _ => None,
-                })
-                .child(
-                    Button::new("open-editor")
-                        .small()
-                        .h(HIT_TARGET)
-                        .ghost()
-                        .label("Open in editor")
-                        .on_click(
-                            cx.listener(|this, _: &ClickEvent, _, cx| this.open_in_editor(cx)),
-                        ),
-                ),
-        );
-        if let Some(e) = &d.error {
-            col = col.child(
-                div()
-                    .text_size(text::SMALL)
-                    .text_color(theme.danger)
-                    .child(e.clone()),
-            );
-        }
-
-        let subject = Subject::Ticket(d.id.to_string());
-        if let Some(total) = self.area.read(cx).usage_totals().get(&subject).cloned() {
-            let toggle = cx.listener(|this, _: &ClickEvent, _, cx| {
-                if let Some(d) = &mut this.detail {
-                    d.usage_open = !d.usage_open;
+    fn render_actions(&self, d: &Detail, cx: &mut Context<Self>) -> gpui::Div {
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(space::XS)
+            .child(
+                Button::new("start-session")
+                    .small()
+                    .h(HIT_TARGET)
+                    .primary()
+                    .label("Start Session")
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.start_session(cx))),
+            )
+            .child(
+                Button::new("working-doc")
+                    .small()
+                    .h(HIT_TARGET)
+                    .ghost()
+                    .label(if d.doc.is_some() {
+                        "Working Doc"
+                    } else {
+                        "Create Working Doc"
+                    })
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        let create = this.detail.as_ref().is_some_and(|d| d.doc.is_none());
+                        this.open_working_doc(create, cx);
+                    })),
+            )
+            .children(match &d.doc {
+                Some(WorkingDoc::File {
+                    path,
+                    kind: DocKind::Html,
+                }) => {
+                    let path = path.clone();
+                    Some(
+                        Button::new("working-doc-source")
+                            .small()
+                            .h(HIT_TARGET)
+                            .ghost()
+                            .label("Open as file")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.open_doc_as_file(&path, cx)
+                            })),
+                    )
                 }
-                cx.notify();
-            });
-            col = col.child(usage_line(
+                _ => None,
+            })
+            .child(
+                Button::new("open-editor")
+                    .small()
+                    .h(HIT_TARGET)
+                    .ghost()
+                    .label("Open in editor")
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_in_editor(cx))),
+            )
+    }
+
+    fn render_error(d: &Detail, theme: &gpui_component::Theme) -> Option<gpui::Div> {
+        d.error.as_ref().map(|e| {
+            div()
+                .text_size(text::SMALL)
+                .text_color(theme.danger)
+                .child(e.clone())
+        })
+    }
+
+    /// At `let subject = Subject::Ticket(d.id.to_string());`: What its Sessions used, as of the
+    /// last poll.
+    fn render_usage(
+        &self,
+        d: &Detail,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let subject = Subject::Ticket(d.id.to_string());
+        let total = self.area.read(cx).usage_totals().get(&subject).cloned()?;
+        let toggle = cx.listener(|this, _: &ClickEvent, _, cx| {
+            if let Some(d) = &mut this.detail {
+                d.usage_open = !d.usage_open;
+            }
+            cx.notify();
+        });
+        Some(
+            usage_line(
                 "detail-usage",
                 &subject,
                 &total,
@@ -420,18 +492,20 @@ impl TicketsSidebar {
                 toggle,
                 window,
                 cx,
-            ));
-        }
+            )
+            .into_any_element(),
+        )
+    }
 
-        col = col.child(d.timeline.clone());
-
+    /// At `s = s.child`: Running Sessions lead; ended ones stay quiet.
+    fn render_sessions(&self, d: &Detail, theme: &gpui_component::Theme) -> Option<gpui::Div> {
         let sessions = sessions_for(&self.snapshot.sessions, &d.id.to_string());
-        if !sessions.is_empty() {
+        (!sessions.is_empty()).then(|| {
             let mut s = div()
                 .flex()
                 .flex_col()
                 .gap(space::XS)
-                .child(heading("Sessions", &theme));
+                .child(heading("Sessions", theme));
             for rec in sessions.iter().take(5) {
                 let state = match rec.state {
                     SessionState::Starting => "starting",
@@ -451,12 +525,14 @@ impl TicketsSidebar {
                         )),
                 );
             }
-            col = col.child(s);
-        }
+            s
+        })
+    }
 
-        if !d.body.blocks.is_empty() {
+    fn render_body(d: &Detail, theme: &gpui_component::Theme) -> Option<gpui::Div> {
+        (!d.body.blocks.is_empty()).then(|| {
             let mut r = DocRender {
-                theme: &theme,
+                theme,
                 id: "detail-body",
                 link_clicked: Rc::default(),
                 on_action: None,
@@ -466,21 +542,21 @@ impl TicketsSidebar {
                 dir: d.path.parent(),
                 selectable: false,
             };
-            col = col.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(heading("Description", &theme))
-                    .child(render_doc(&d.body, &mut r)),
-            );
-        }
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(heading("Description", theme))
+                .child(render_doc(&d.body, &mut r))
+        })
+    }
 
-        let mut comments = pulsing(&self.pulses, "comments", &theme, div())
+    fn render_comments(&self, t: &Ticket, theme: &gpui_component::Theme) -> [AnyElement; 2] {
+        let mut comments = pulsing(&self.pulses, "comments", theme, div())
             .flex()
             .flex_col()
             .gap(space::SM)
-            .child(heading("Comments", &theme));
+            .child(heading("Comments", theme));
         let skip = t.comments.len().saturating_sub(COMMENTS_SHOWN);
         for c in t.comments.iter().skip(skip) {
             comments = comments.child(
@@ -499,8 +575,18 @@ impl TicketsSidebar {
                     .child(c.text.clone()),
             );
         }
-        col = col.child(comments).child(Input::new(&self.comment));
+        [
+            comments.into_any_element(),
+            Input::new(&self.comment).into_any_element(),
+        ]
+    }
 
+    fn render_frame(
+        d: &Detail,
+        col: gpui::Stateful<gpui::Div>,
+        theme: &gpui_component::Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let detail = div()
             .size_full()
             .flex()
