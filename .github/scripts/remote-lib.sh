@@ -53,7 +53,12 @@ remote_preflight() {
     return 76
 }
 
-# remote_clean <lane> <sha> <green|red> [<bundle>]
+# remote_fetch <fetch|images> <lane> <run id>: a tar on stdout; fails when the lane is not this run's.
+remote_fetch() {
+    remote_session "${BASH_SOURCE[0]%/*}/remote-clean.sh" "$@"
+}
+
+# remote_clean <lane> <sha> <green|red|unfetched> <run id> [<bundle>]
 remote_clean() {
     remote_session "${BASH_SOURCE[0]%/*}/remote-clean.sh" cleanup "$@" ||
         echo "the lane $1 was not deleted; a later run deletes it after 24 hours" >&2

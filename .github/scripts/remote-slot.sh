@@ -50,6 +50,8 @@ in_slot() (
         exec {slot_fd}>&-
     done
     [ "$slot" != 0 ] || exit 75
+    # From here the lane is this run's: what fetches or cleans it later asks for this id.
+    printf '%s\n' "${run_id:-}" > "$L/run-id" || exit 1
     rm -rf "$L/privtmp" 2> /dev/null
     mkdir -p "$L/privtmp/.X11-unix" || exit 1
 

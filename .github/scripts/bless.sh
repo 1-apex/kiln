@@ -103,14 +103,14 @@ bless_inside() {
 
 # Sent after remote-slot.sh: <lane> <sha> <stage name> <slots>.
 bless_remote() {
-    local lane=$1 sha=$2 stage=$3 slots=$4
+    local lane=$1 sha=$2 stage=$3 slots=$4 run_id=$3
     use_sccache
     in_slot "$slots" "$lane" bash -c "$(declare -f bless_list bless_inside); bless_inside \"\$@\"" bless_inside \
         "$D/lanes/$lane" "$sha" "$stage"
 }
 
 bless_main() {
-    local here settings top sha lane stage dir image code=0 said= count=0
+    local here settings top sha lane stage image code=0 said= count=0
     [ $# -eq 0 ] || {
         bless_usage
         return 2
@@ -171,15 +171,15 @@ bless_main() {
         3) return 3 ;;
         *)
             # The bless run built: its output goes, test.log and the source stay.
-            remote_clean "$lane" "$sha" red
+            remote_clean "$lane" "$sha" red "$stage"
             return "$code"
             ;;
     esac
 
-    dir=kiln-remote/lanes/$lane/$stage
-    ssh "${remote_options[@]}" "$KILN_BUILD_HOST" \
-        "if [ -d $dir ]; then tar -C $dir -cf - . && rm -rf $dir; else tar -cf - -T /dev/null; fi" \
-        < /dev/null > "$bless_tmp/images.tar" || return 4
+    remote_fetch images "$lane" "$stage" > "$bless_tmp/images.tar" || {
+        echo "bless.sh: the images could not be copied back" >&2
+        return 4
+    }
     mkdir "$bless_tmp/images" && tar -C "$bless_tmp/images" -xf "$bless_tmp/images.tar" || return 4
     for image in "$bless_tmp/images"/*.png; do
         [ -e "$image" ] || continue
@@ -188,9 +188,9 @@ bless_main() {
         count=$((count + 1))
     done
     if [ "$code" = 0 ] && [ "$count" -gt 0 ]; then
-        remote_clean "$lane" "$sha" green
+        remote_clean "$lane" "$sha" green "$stage"
     else
-        remote_clean "$lane" "$sha" red
+        remote_clean "$lane" "$sha" red "$stage"
     fi
     echo "done exit=$code images=$count (nothing committed)"
     return "$code"
