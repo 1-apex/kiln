@@ -63,6 +63,12 @@ step() {
 # Checks run only on a complete batch.
 if [ -z "$blocked" ]; then
     step check bash "$(dirname "$0")/check.sh" --on build --workspace --steps fmt,clippy,test,doctest,smoke
+    case $(uname -s) in
+        MINGW* | MSYS* | CYGWIN*)
+            [ -n "$blocked" ] || step windows bash "$(dirname "$0")/check.sh" --on here --workspace --steps fmt,clippy,test,doctest
+            ;;
+        *) echo "merge-batch: not on Windows: the Windows check was not run" ;;
+    esac
 fi
 
 list() {
