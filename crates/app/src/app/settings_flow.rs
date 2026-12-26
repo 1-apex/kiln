@@ -1,14 +1,90 @@
-use gpui::{Context, Window, prelude::*};
+use gpui::{Context, Div, Entity, Window, div, prelude::*};
 use kiln_core::recent_folders::FolderChange;
-use kiln_core::{Settings, Workspace};
+use kiln_core::settings::ThemeChoice;
+use kiln_core::{Dirs, Settings, Workspace};
 
 use super::{AppView, ScreenKind};
 use crate::background;
 use crate::bar_menu::{self, MenuEntry};
 use crate::settings_view::{SettingsEvent, SettingsView};
+use crate::terminal_area::TerminalArea;
 use crate::terminal_view::TerminalFontSize;
 
+/// At `let area = area.read(cx);`: What the terminals already run in wins over a file that no
+/// longer reads.
+pub(super) fn load_start(
+    dirs: &Dirs,
+    living: &Option<Entity<TerminalArea>>,
+    cx: &mut Context<AppView>,
+) -> (Settings, Option<Workspace>, Option<String>) {
+    let (mut settings, mut notice) = match Settings::load_from(dirs) {
+        Ok(s) => (s, None),
+        Err(e) => (
+            Settings::default(),
+            Some(format!("Could not read settings: {e}")),
+        ),
+    };
+    let mut workspace = None;
+    if let Some(area) = living {
+        let area = area.read(cx);
+        workspace = area.workspace().cloned();
+        if notice.take().is_some()
+            && let Some(kept) = area.settings()
+        {
+            settings = kept;
+        }
+    }
+    cx.set_global(TerminalFontSize(settings.terminal_font_size));
+    crate::terminal_area::apply_shortcuts(cx, &settings.shortcuts);
+    if settings.theme != ThemeChoice::System {
+        crate::tokens::apply_theme(settings.theme, cx);
+    }
+    if workspace.is_none()
+        && let Some(path) = &settings.workspace_path
+    {
+        match Workspace::open(path) {
+            Ok(ws) => workspace = Some(ws),
+            Err(e) => {
+                notice = Some(format!(
+                    "The saved Workspace ({}) could not be opened: {e}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    (settings, workspace, notice)
+}
+
 impl AppView {
+    pub(super) fn area_status_text(
+        &mut self,
+        size: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.change_settings(|s| s.status_bar_text = size, window, cx);
+        if self.settings.status_bar_text == size
+            && let Some(page) = &self.settings_view
+        {
+            page.update(cx, |p, cx| p.take_status_text(size, cx));
+        }
+    }
+
+    pub(super) fn settings_body(&self) -> Div {
+        let mut d = div().size_full();
+        if let Some(v) = &self.settings_view {
+            d = d.child(v.clone());
+        }
+        d
+    }
+
+    pub(super) fn sync_bar_menu(&self, cx: &mut Context<Self>) {
+        if self.bar_menu.read(cx).is_open() {
+            let settings = self.settings.clone();
+            self.bar_menu.update(cx, |menu, _| menu.sync(settings));
+        }
+    }
+
     /// At `self._subs.truncate(1);`: Keep only the first subscription (first-run); replace any
     /// settings one.
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {

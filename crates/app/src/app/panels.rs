@@ -1,25 +1,63 @@
-#[cfg(test)]
-use gpui::FocusHandle;
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::accesskit::Role;
 use gpui::{
-    AnyElement, Context, Entity, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Window,
-    div, prelude::*, px,
+    AnyElement, Context, Div, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Stateful, Window, div, prelude::*, px,
 };
 use gpui_component::ActiveTheme;
+use kiln_core::Dirs;
 #[cfg(test)]
 use kiln_core::settings::PanelSides;
 use kiln_core::settings::Side;
-use kiln_core::ui_state::{SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH, save_panel_order};
+use kiln_core::ui_state::{
+    PanelWidths, SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH, load_panel_order, save_panel_order,
+};
 
 use super::{AppView, DIVIDER_STRETCH};
 use crate::diff_sidebar::DiffSidebar;
-use crate::motion::rubber_clamp;
+use crate::motion::{rubber_clamp, settle};
 use crate::panel_sides::{
     Column, Columns, Panel, Share, arrange, closed, dragged, dragged_width, even, fits, limit,
-    opened,
+    opened, opening_order,
 };
+use crate::ui::{paint_probe, screen};
 
 const KEY_STEP: f32 = 16.0;
+
+pub(super) struct State {
+    pub(super) panel_widths: PanelWidths,
+    pub(super) drag: Option<Drag>,
+    pub(super) handle_focus: [FocusHandle; 4],
+    /// Tickets, diff, Todo and Ghosts, the one opened longest ago first.
+    pub(super) panel_order: Vec<Panel>,
+    /// What holds each of them, by [`slot`], to see whether one that gives way has the keyboard.
+    pub(super) panel_focus: [FocusHandle; 4],
+    /// The panels drawn last.
+    pub(super) drawn_panels: Vec<Panel>,
+    /// The main window's width as last drawn; endless before that.
+    pub(super) window_width: f32,
+    /// The Session bar's width as last drawn.
+    pub(super) bar_width: Rc<Cell<f32>>,
+}
+
+impl State {
+    pub(super) fn new(dirs: &Dirs, cx: &mut Context<AppView>) -> Self {
+        let panel_order = opening_order(&load_panel_order(dirs));
+        let panel_widths = PanelWidths::load(dirs);
+        Self {
+            panel_widths,
+            drag: None,
+            handle_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            panel_order,
+            panel_focus: std::array::from_fn(|_| cx.focus_handle()),
+            drawn_panels: Vec::new(),
+            window_width: f32::INFINITY,
+            bar_width: Rc::new(Cell::new(0.0)),
+        }
+    }
+}
 
 pub(super) struct Drag {
     pub(super) panel: Panel,
@@ -79,12 +117,12 @@ impl AppView {
 
     /// Makes `panel` the newest, so that another gives way to it in a narrow window.
     pub(super) fn bump(&mut self, panel: Panel, cx: &mut Context<Self>) {
-        if self.panel_order.last() == Some(&panel) {
+        if self.panels.panel_order.last() == Some(&panel) {
             return;
         }
-        self.panel_order.retain(|p| *p != panel);
-        self.panel_order.push(panel);
-        let names: Vec<_> = self.panel_order.iter().map(|p| p.name()).collect();
+        self.panels.panel_order.retain(|p| *p != panel);
+        self.panels.panel_order.push(panel);
+        let names: Vec<_> = self.panels.panel_order.iter().map(|p| p.name()).collect();
         let _ = save_panel_order(&self.dirs, &names);
         cx.notify();
     }
@@ -101,6 +139,7 @@ impl AppView {
 
     fn share_of(&self, panel: Panel) -> Share {
         let (width, had) = self
+            .panels
             .panel_widths
             .0
             .get(panel.name())
@@ -110,7 +149,8 @@ impl AppView {
     }
 
     fn open_shares(&self) -> Vec<(Panel, Share)> {
-        self.panel_order
+        self.panels
+            .panel_order
             .iter()
             .filter(|&&panel| self.is_open(panel))
             .map(|&panel| (panel, self.share_of(panel)))
@@ -126,23 +166,28 @@ impl AppView {
     fn keep(&mut self, shares: &[(Panel, Share)]) {
         for (panel, share) in shares {
             let pair = (share.width, share.had);
-            self.panel_widths.0.insert(panel.name().to_owned(), pair);
+            self.panels
+                .panel_widths
+                .0
+                .insert(panel.name().to_owned(), pair);
         }
     }
 
     fn bar(&self) -> Option<f32> {
-        self.session_bar.is_some().then(|| self.bar_width.get())
+        self.session_bar
+            .is_some()
+            .then(|| self.panels.bar_width.get())
     }
 
     fn limit_for(&self, panels: usize) -> f32 {
-        limit(self.window_width, self.bar().unwrap_or(0.0), panels)
+        limit(self.panels.window_width, self.bar().unwrap_or(0.0), panels)
     }
 
     pub(super) fn reshare(&mut self, panel: Panel, open: bool) {
         let shares = if open {
             let others = self.open_shares();
             let bar = self.bar().unwrap_or(0.0);
-            let count = fits(self.window_width, bar, others.len() + 1);
+            let count = fits(self.panels.window_width, bar, others.len() + 1);
             let saved = self.share_of(panel).had;
             opened(&others, panel, saved, self.limit_for(count))
         } else {
@@ -152,7 +197,7 @@ impl AppView {
     }
 
     pub(super) fn save_widths(&mut self, cx: &mut Context<Self>) {
-        let widths = self.panel_widths.clone();
+        let widths = self.panels.panel_widths.clone();
         let Some(turn) = self.writes.begin("panel-widths", &format!("{widths:?}")) else {
             return;
         };
@@ -172,7 +217,7 @@ impl AppView {
             &self.settings.panel_sides,
             self.bar(),
             &self.open_shares(),
-            self.window_width,
+            self.panels.window_width,
         )
     }
 
@@ -183,7 +228,7 @@ impl AppView {
 
     #[cfg(test)]
     pub fn handle_focus_for_test(&self, panel: Panel) -> FocusHandle {
-        self.handle_focus[slot(panel)].clone()
+        self.panels.handle_focus[slot(panel)].clone()
     }
 
     /// `[panel_sides]` as if saved in Settings.
@@ -240,93 +285,166 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let width = column.width + stretch;
+        let panel = column.panel;
+        let parts = match panel {
+            Panel::Tickets => self.tickets_column(panel, width, side, cx),
+            Panel::Diff => self.diff_column(panel, width, side, cx),
+            Panel::Todo => self.todo_column(panel, width, side, cx),
+            Panel::Sessions => return self.sessions_column(cx),
+            Panel::Ghosts => self.ghosts_column(panel, width, side, cx),
+        };
+        let Some((slot, handle)) = parts else {
+            return Vec::new();
+        };
+        self.with_resize(panel, slot, handle, side, cx)
+    }
+
+    fn slot_box(&self, panel: Panel, width: f32) -> Div {
+        div()
+            .flex_none()
+            .h_full()
+            .w(px(width))
+            .track_focus(&self.panels.panel_focus[slot(panel)])
+    }
+
+    fn bordered_box(&self, panel: Panel, width: f32, side: Side, cx: &Context<Self>) -> Div {
         let left = side == Side::Left;
         let border = cx.theme().border;
-        let handle_focus = self.handle_focus.get(slot(column.panel));
-        let slot = || {
-            div()
-                .flex_none()
-                .h_full()
-                .w(px(width))
-                .track_focus(&self.panel_focus[slot(column.panel)])
-        };
-        let bordered = || {
-            let slot = slot().border_color(border);
-            if left {
-                slot.border_r_1()
-            } else {
-                slot.border_l_1()
-            }
-        };
+        let slot = self.slot_box(panel, width).border_color(border);
+        if left {
+            slot.border_r_1()
+        } else {
+            slot.border_l_1()
+        }
+    }
+
+    fn resize_handle(
+        &self,
+        id: &'static str,
+        name: &'static str,
+        panel: Panel,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let handle_focus = self.panels.handle_focus.get(slot(panel));
         let ring = cx.theme().ring;
-        let handle = |id: &'static str, name: &'static str| {
-            div()
-                .id(id)
-                .role(Role::Splitter)
-                .aria_label(name)
-                .when_some(handle_focus, |d, focus| d.track_focus(focus))
-                .flex_none()
-                .h_full()
-                .w(px(column.panel.divider()))
-                .bg(cx.theme().background)
-                .focus_visible(move |d| d.bg(ring))
-                .cursor_col_resize()
+        div()
+            .id(id)
+            .role(Role::Splitter)
+            .aria_label(name)
+            .when_some(handle_focus, |d, focus| d.track_focus(focus))
+            .flex_none()
+            .h_full()
+            .w(px(panel.divider()))
+            .bg(cx.theme().background)
+            .focus_visible(move |d| d.bg(ring))
+            .cursor_col_resize()
+    }
+
+    fn tickets_column(
+        &self,
+        panel: Panel,
+        width: f32,
+        side: Side,
+        cx: &Context<Self>,
+    ) -> Option<(Div, Stateful<Div>)> {
+        let Some(sidebar) = &self.sidebar else {
+            return None;
         };
-        let (panel, handle) = match column.panel {
-            Panel::Tickets => {
-                let Some(sidebar) = &self.sidebar else {
-                    return Vec::new();
-                };
-                let handle = handle("sidebar-divider", "Resize Tickets").border_color(border);
-                let handle = if left {
-                    handle.border_l_1()
-                } else {
-                    handle.border_r_1()
-                };
-                (slot().child(sidebar.clone()), handle)
-            }
-            Panel::Diff => {
-                let Some(diff) = &self.diff_panel else {
-                    return Vec::new();
-                };
-                let handle = handle("diff-divider", "Resize Diff");
-                (bordered().child(diff.clone()), handle)
-            }
-            Panel::Todo => {
-                let Some(todo) = &self.todo_panel else {
-                    return Vec::new();
-                };
-                let handle = handle("todo-divider", "Resize Todo");
-                (bordered().child(todo.clone()), handle)
-            }
-            Panel::Sessions => {
-                let Some(bar) = &self.session_bar else {
-                    return Vec::new();
-                };
-                let (seen, view) = (self.bar_width.clone(), cx.entity());
-                let measured = div()
-                    .flex_none()
-                    .h_full()
-                    .on_children_prepainted(move |bounds, _, cx| {
-                        let now = bounds.first().map_or(0.0, |b| b.size.width.as_f32());
-                        if seen.replace(now) != now {
-                            let view = view.clone();
-                            cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
-                        }
-                    })
-                    .child(bar.clone());
-                return vec![measured.into_any_element()];
-            }
-            Panel::Ghosts => {
-                let Some(ghosts) = &self.ghosts_panel else {
-                    return Vec::new();
-                };
-                let handle = handle("ghosts-divider", "Resize Ghosts");
-                (bordered().child(ghosts.clone()), handle)
-            }
+        let handle = self
+            .resize_handle("sidebar-divider", "Resize Tickets", panel, cx)
+            .border_color(cx.theme().border);
+        let left = side == Side::Left;
+        let handle = if left {
+            handle.border_l_1()
+        } else {
+            handle.border_r_1()
         };
-        let panel = panel.into_any_element();
-        let resized = column.panel;
+        Some((self.slot_box(panel, width).child(sidebar.clone()), handle))
+    }
+
+    fn diff_column(
+        &self,
+        panel: Panel,
+        width: f32,
+        side: Side,
+        cx: &Context<Self>,
+    ) -> Option<(Div, Stateful<Div>)> {
+        let Some(diff) = &self.diff_panel else {
+            return None;
+        };
+        let handle = self.resize_handle("diff-divider", "Resize Diff", panel, cx);
+        Some((
+            self.bordered_box(panel, width, side, cx)
+                .child(diff.clone()),
+            handle,
+        ))
+    }
+
+    fn todo_column(
+        &self,
+        panel: Panel,
+        width: f32,
+        side: Side,
+        cx: &Context<Self>,
+    ) -> Option<(Div, Stateful<Div>)> {
+        let Some(todo) = &self.todo_panel else {
+            return None;
+        };
+        let handle = self.resize_handle("todo-divider", "Resize Todo", panel, cx);
+        Some((
+            self.bordered_box(panel, width, side, cx)
+                .child(todo.clone()),
+            handle,
+        ))
+    }
+
+    fn sessions_column(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let Some(bar) = &self.session_bar else {
+            return Vec::new();
+        };
+        let (seen, view) = (self.panels.bar_width.clone(), cx.entity());
+        let measured = div()
+            .flex_none()
+            .h_full()
+            .on_children_prepainted(move |bounds, _, cx| {
+                let now = bounds.first().map_or(0.0, |b| b.size.width.as_f32());
+                if seen.replace(now) != now {
+                    let view = view.clone();
+                    cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
+                }
+            })
+            .child(bar.clone());
+        vec![measured.into_any_element()]
+    }
+
+    fn ghosts_column(
+        &self,
+        panel: Panel,
+        width: f32,
+        side: Side,
+        cx: &Context<Self>,
+    ) -> Option<(Div, Stateful<Div>)> {
+        let Some(ghosts) = &self.ghosts_panel else {
+            return None;
+        };
+        let handle = self.resize_handle("ghosts-divider", "Resize Ghosts", panel, cx);
+        Some((
+            self.bordered_box(panel, width, side, cx)
+                .child(ghosts.clone()),
+            handle,
+        ))
+    }
+
+    fn with_resize(
+        &self,
+        resized: Panel,
+        slot: Div,
+        handle: Stateful<Div>,
+        side: Side,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        let left = side == Side::Left;
+        let panel = slot.into_any_element();
         let handle = handle
             .on_mouse_down(
                 MouseButton::Left,
@@ -336,7 +454,7 @@ impl AppView {
                     if ev.click_count == 2 {
                         this.share_evenly(cx);
                     } else {
-                        this.drag = Some(Drag {
+                        this.panels.drag = Some(Drag {
                             panel: resized,
                             over: 0.0,
                         });
@@ -354,13 +472,79 @@ impl AppView {
         }
     }
 
+    pub(super) fn lay_out(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Columns, [f32; 4]) {
+        let stretches = [Panel::Tickets, Panel::Diff, Panel::Todo, Panel::Ghosts].map(|panel| {
+            let held = self.panels.drag.as_ref().filter(|d| d.panel == panel);
+            let over = held.map_or(0.0, |d| d.over);
+            settle(("panel-stretch", slot(panel)), over, window, cx)
+        });
+        self.panels.window_width = window.viewport_size().width.as_f32();
+        let columns = self.columns();
+        let drawn: Vec<Panel> = columns.all().map(|c| c.panel).collect();
+        let gave_way = self.panels.drawn_panels.iter().any(|&p| {
+            !drawn.contains(&p)
+                && p != Panel::Sessions
+                && (self.panels.panel_focus[slot(p)].contains_focused(window, cx)
+                    || self.panels.handle_focus[slot(p)].is_focused(window))
+        });
+        if gave_way {
+            self.focus_terminal(window, cx);
+        }
+        self.panels.drawn_panels = drawn;
+        self.sync_visible(&columns, cx);
+        (columns, stretches)
+    }
+
+    pub(super) fn main_body(
+        &self,
+        columns: &Columns,
+        stretches: [f32; 4],
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let stretch = |list: &[Column], at: usize| {
+            let own = |c: &Column| match c.panel {
+                Panel::Sessions => 0.0,
+                panel => stretches[slot(panel)],
+            };
+            own(&list[at]) - at.checked_sub(1).map_or(0.0, |outer| own(&list[outer]))
+        };
+        let mut body = screen(cx);
+        let mut main = div().flex().flex_1().min_h_0();
+        for (at, &column) in columns.left.iter().enumerate() {
+            let over = stretch(&columns.left, at);
+            main = main.children(self.column(column, Side::Left, over, cx));
+        }
+        if let Some(t) = &self.main_terminals {
+            main = main.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .children(self.restore_bar.clone())
+                    .child(div().flex_1().min_h_0().child(t.clone())),
+            );
+        }
+        for (at, &column) in columns.right.iter().enumerate().rev() {
+            let over = stretch(&columns.right, at);
+            main = main.children(self.column(column, Side::Right, over, cx));
+        }
+        body = body.child(main);
+        body.child(paint_probe("main"))
+    }
+
     pub(super) fn drag_panel(
         &mut self,
         ev: &MouseMoveEvent,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(panel) = self.drag.as_ref().map(|d| d.panel) else {
+        let Some(panel) = self.panels.drag.as_ref().map(|d| d.panel) else {
             return;
         };
         if ev.pressed_button != Some(MouseButton::Left) {
@@ -374,7 +558,7 @@ impl AppView {
         let window_width = window.viewport_size().width.as_f32();
         let raw = dragged_width(side, ev.position.x.as_f32(), window_width, outer);
         let over = self.resize(&columns, panel, neighbour, raw);
-        if let Some(drag) = &mut self.drag {
+        if let Some(drag) = &mut self.panels.drag {
             drag.over = over;
         }
         cx.notify();
@@ -400,7 +584,7 @@ impl AppView {
     }
 
     pub(super) fn end_drag(&mut self, cx: &mut Context<Self>) {
-        if self.drag.take().is_some() {
+        if self.panels.drag.take().is_some() {
             self.save_widths(cx);
             cx.notify();
         }

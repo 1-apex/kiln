@@ -1,4 +1,6 @@
-use gpui::{Context, Entity, Window, prelude::*};
+use std::path::PathBuf;
+
+use gpui::{Context, Entity, Subscription, Window, prelude::*};
 use kiln_core::windows::MAIN_WINDOW;
 
 use super::{AppView, ScreenKind};
@@ -10,6 +12,15 @@ use crate::restore_bar::RestoreBar;
 use crate::sidebar::{FocusTarget, TicketsSidebar};
 use crate::todo_panel::{CloseTodo, TodoPanel};
 
+#[derive(Default)]
+pub(super) struct State {
+    pub(super) todo_subs: Option<[Subscription; 2]>,
+    pub(super) ghosts_subs: Option<[Subscription; 2]>,
+    /// The Workspace the diff panel, Todo panel and ticket sidebar were made for.
+    pub(super) sidebar_root: Option<PathBuf>,
+    pub(super) diff_sub: Option<Subscription>,
+}
+
 impl AppView {
     /// Creates the diff and Todo panels for the open Workspace (again when the Workspace changed)
     /// and, while Tickets are on, the ticket sidebar; turning Tickets off drops the sidebar.
@@ -20,8 +31,8 @@ impl AppView {
             return;
         };
         let (ws, area, dirs) = (ws.clone(), area.clone(), self.dirs.clone());
-        if self.sidebar_root.as_deref() != Some(ws.root()) {
-            self.sidebar_root = Some(ws.root().to_path_buf());
+        if self.side_panels.sidebar_root.as_deref() != Some(ws.root()) {
+            self.side_panels.sidebar_root = Some(ws.root().to_path_buf());
             self.sidebar = None;
             let (ws, area, dirs) = (ws.clone(), area.clone(), dirs.clone());
             let visible = !self.diff_state.collapsed;
@@ -29,14 +40,14 @@ impl AppView {
                 let (ws, area, dirs) = (ws.clone(), area.clone(), dirs.clone());
                 cx.new(|cx| DiffSidebar::new(ws, dirs, area, visible, cx))
             };
-            self.diff_sub = Some(cx.observe(&diff, |_, _, cx| cx.notify()));
+            self.side_panels.diff_sub = Some(cx.observe(&diff, |_, _, cx| cx.notify()));
             self.diff_panel = Some(diff);
             let todo = {
                 let (ws, area) = (ws.clone(), area.clone());
                 cx.new(|cx| TodoPanel::new(ws, area, window, cx))
             };
             todo.update(cx, |p, cx| p.set_visible(self.todo_open, cx));
-            self.todo_subs = Some([
+            self.side_panels.todo_subs = Some([
                 cx.observe(&todo, |_, _, cx| cx.notify()),
                 cx.subscribe_in(&todo, window, |this, _, _: &CloseTodo, window, cx| {
                     this.set_todo_open(false, window, cx);
@@ -47,7 +58,7 @@ impl AppView {
                 let area = area.clone();
                 cx.new(|cx| GhostsPanel::new(area, cx))
             };
-            self.ghosts_subs = Some([
+            self.side_panels.ghosts_subs = Some([
                 // The button follows the Ghosts.
                 cx.observe(&area, |_, _, cx| cx.notify()),
                 cx.subscribe_in(&ghosts, window, {
