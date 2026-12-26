@@ -132,6 +132,8 @@ pub(crate) fn neutral_spawn(spec: &mut SpawnSpec) {
 /// How long one wait may take. A shell and an agent that start in a second on an idle machine
 /// take tens of seconds beside other builds and test runs; nextest kills a test at 90 s.
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// [`Harness::limit`] of the tests that `.config/nextest.toml` lets run for longer.
+const LOADED_TIMEOUT: Duration = Duration::from_secs(240);
 
 #[cfg(target_os = "macos")]
 fn text_system() -> Arc<dyn PlatformTextSystem> {
@@ -174,6 +176,8 @@ struct Harness {
     neutral: OnceCell<PathBuf>,
     /// Screenshot mismatches, reported by [`Harness::finish`] so that one run writes every PNG.
     mismatches: Vec<String>,
+    /// How long one wait may take.
+    limit: Duration,
     _name_lock: fs::File,
 }
 
@@ -261,6 +265,7 @@ impl Harness {
             root,
             neutral: OnceCell::new(),
             mismatches: Vec::new(),
+            limit: TIMEOUT,
             _name_lock: name_lock,
         };
         this.settle();
@@ -304,7 +309,7 @@ impl Harness {
         detail: impl Fn() -> String,
     ) {
         let start = Instant::now();
-        let end = start + TIMEOUT;
+        let end = start + self.limit;
         let mut last = start;
         loop {
             self.settle();

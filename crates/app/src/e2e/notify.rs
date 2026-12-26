@@ -12,10 +12,10 @@ use kiln_core::time::OffsetDateTime;
 use kiln_core::time::format_description::well_known::Rfc3339;
 use kiln_core::windows::{MAIN_WINDOW, WindowId};
 
-use super::Harness;
 use super::sessions::{
     active, area, fake_claude, hook_beside_this_test, screen_rows, wait_agent, wait_kind,
 };
+use super::{Harness, LOADED_TIMEOUT};
 use crate::awake::{Awake, Holder};
 use crate::notifier::{Desktop, Notice, Notifier};
 use crate::session_bar::Launch;
@@ -70,6 +70,7 @@ struct Setup {
 
 fn setup(name: &str) -> Setup {
     let mut h = Harness::new(name);
+    h.limit = LOADED_TIMEOUT;
     h.open_workspace();
     let fake = Arc::new(Fake::default());
     let desktop = Desktop(fake.clone());

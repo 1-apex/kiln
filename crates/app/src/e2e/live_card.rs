@@ -14,10 +14,10 @@ use kiln_core::time::OffsetDateTime;
 use kiln_core::time::format_description::well_known::Rfc3339;
 use kiln_core::windows::MAIN_WINDOW;
 
-use super::Harness;
 use super::sessions::{
     active, area, fake_claude, hook_beside_this_test, wait_agent, wait_greeting,
 };
+use super::{Harness, LOADED_TIMEOUT};
 use crate::cards_model::{CardFilter, PanelTarget};
 use crate::cards_panel::CardCmd;
 use crate::session_bar::{Launch, SESSION_CARD};
@@ -40,6 +40,7 @@ fn shots(h: &mut Harness, name: &str) {
 fn the_card_follows_a_session_and_a_shell_has_none() {
     hook_beside_this_test();
     let mut h = Harness::sized("live-card", 900.0);
+    h.limit = LOADED_TIMEOUT;
     h.open_workspace();
     let fake = fake_claude(&h);
     let area = area(&mut h);

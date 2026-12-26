@@ -15,9 +15,9 @@ use kiln_core::terminal::colors::Palette;
 use kiln_core::time::OffsetDateTime;
 use kiln_core::windows::MAIN_WINDOW;
 
-use super::Harness;
 use super::sessions::{active, area, screen_rows};
 use super::status_bar::claude_with_usage;
+use super::{Harness, LOADED_TIMEOUT};
 use crate::cards_model::PanelTarget;
 use crate::terminal_area::TerminalArea;
 use crate::ticker::Ticker;
@@ -328,6 +328,7 @@ fn a_typed_into_session_is_not_marked_continued() {
 #[test]
 fn a_cards_button_continues_in_the_window_of_its_panel() {
     let (mut h, _ticker, area, old) = offered("fresh-card");
+    h.limit = LOADED_TIMEOUT;
     h.cx.update(|cx| area.update(cx, |a, cx| a.new_tab(MAIN_WINDOW, cx)));
     h.settle();
     let shell = area
