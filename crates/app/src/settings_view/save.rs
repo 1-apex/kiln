@@ -1,4 +1,6 @@
-use gpui::{App, Context, Div, Window, div, prelude::*, px};
+use std::collections::HashMap;
+
+use gpui::{App, Context, Div, FocusHandle, KeyDownEvent, Window, div, prelude::*, px};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{ActiveTheme, Disableable};
 use kiln_core::Settings;
@@ -14,7 +16,44 @@ use crate::tokens::{HIT_TARGET, space, text};
 use crate::top_bar::name_of;
 use crate::ui::error_text;
 
+pub(in crate::settings_view) struct State {
+    baseline_errors: HashMap<&'static str, Errors>,
+    banner: Option<String>,
+    /// Whether the footer is asking about unsaved changes.
+    pub(in crate::settings_view) asking: bool,
+    keep_editing: FocusHandle,
+    #[cfg(test)]
+    pub(in crate::settings_view) footer: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
+}
+
+impl State {
+    pub(in crate::settings_view) fn new(
+        _: &Settings,
+        _: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Self {
+        Self {
+            baseline_errors: HashMap::new(),
+            banner: None,
+            asking: false,
+            keep_editing: cx.focus_handle(),
+            #[cfg(test)]
+            footer: Default::default(),
+        }
+    }
+}
+
 impl SettingsView {
+    pub(super) fn measure_baseline(&mut self, cx: &App) {
+        let mut baseline = self.settings.clone();
+        for (row, control) in registry::shown() {
+            let mut errors = Errors::new();
+            (control.store)(self, &mut baseline, &mut errors, cx);
+            self.saving.baseline_errors.insert(row.key, errors);
+        }
+        self.baseline = baseline;
+    }
+
     pub(crate) fn take_bar_choice(
         &mut self,
         entry: &MenuEntry,
@@ -25,7 +64,7 @@ impl SettingsView {
             MenuEntry::Hide(item) | MenuEntry::Show { item, .. } => match *item {
                 BarItem::Top(item) => {
                     for list in [
-                        &mut self.top_hidden,
+                        &mut self.layout.top_hidden,
                         &mut self.settings.top_bar.hidden,
                         &mut self.baseline.top_bar.hidden,
                     ] {
@@ -35,7 +74,7 @@ impl SettingsView {
                 }
                 BarItem::Status(name) => {
                     for list in [
-                        &mut self.status_hidden,
+                        &mut self.status_bar.status_hidden,
                         &mut self.settings.status_bar_hidden,
                         &mut self.baseline.status_bar_hidden,
                     ] {
@@ -51,17 +90,17 @@ impl SettingsView {
                     self.baseline.ghosts.on = saved.ghosts.on;
                 }
                 Toggle::Notifications => {
-                    self.notifications = saved.notifications;
+                    self.notifications.notifications = saved.notifications;
                     self.settings.notifications = saved.notifications;
                     self.baseline.notifications = saved.notifications;
                 }
                 Toggle::Sounds => {
-                    self.sounds = saved.sounds;
+                    self.notifications.sounds = saved.sounds;
                     self.settings.sounds = saved.sounds;
                     self.baseline.sounds = saved.sounds;
                 }
                 Toggle::ResultCards => {
-                    self.result_cards = saved.result_cards;
+                    self.tickets.result_cards = saved.result_cards;
                     self.settings.result_cards = saved.result_cards;
                     self.baseline.result_cards = saved.result_cards;
                 }
@@ -74,7 +113,7 @@ impl SettingsView {
     /// Validate and save atomically; emits `Saved` on success, shows inline errors otherwise.
     pub fn save(&mut self, cx: &mut Context<Self>) {
         self.errors.clear();
-        self.banner = None;
+        self.saving.banner = None;
         let mut s = self.settings.clone();
         let mut errors = Errors::new();
 
@@ -86,7 +125,7 @@ impl SettingsView {
                 "agent_command" | "done_retention_days" | "terminal_font_size" | REPOS => {
                     errors.entry(e.field.into()).or_insert(e.message);
                 }
-                "id_prefix" => self.banner = Some(e.to_string()),
+                "id_prefix" => self.saving.banner = Some(e.to_string()),
                 _ => {}
             }
         }
@@ -95,7 +134,7 @@ impl SettingsView {
         }
         self.errors = errors;
 
-        if self.errors.is_empty() && self.banner.is_none() {
+        if self.errors.is_empty() && self.saving.banner.is_none() {
             // The start box writes these while the page is open; what the page itself changes
             // in them is on disk already.
             let disk = Settings::load_from(&self.dirs).ok();
@@ -110,10 +149,10 @@ impl SettingsView {
                     let _ = kiln_core::savings::observe_change(&self.dirs, before, &s);
                     cx.emit(SettingsEvent::Saved(Box::new(s)));
                 }
-                Err(e) => self.banner = Some(format!("Could not save settings: {e}")),
+                Err(e) => self.saving.banner = Some(format!("Could not save settings: {e}")),
             }
         } else {
-            self.asking = false;
+            self.saving.asking = false;
             self.reveal = self.first_error().map(|(row, _)| row.key);
         }
         cx.notify();
@@ -140,7 +179,7 @@ impl SettingsView {
     pub fn footer_error(&self) -> Option<String> {
         self.first_error()
             .map(|(row, message)| format!("{}: {message}", row.name))
-            .or_else(|| self.banner.clone())
+            .or_else(|| self.saving.banner.clone())
     }
 
     /// Whether the row shows something else than when the page opened.
@@ -148,7 +187,7 @@ impl SettingsView {
         let mut s = self.baseline.clone();
         let mut errors = Errors::new();
         (control.store)(self, &mut s, &mut errors, cx);
-        s != self.baseline || self.baseline_errors.get(row.key) != Some(&errors)
+        s != self.baseline || self.saving.baseline_errors.get(row.key) != Some(&errors)
     }
 
     pub(super) fn unsaved(&self, cx: &App) -> usize {
@@ -181,7 +220,7 @@ impl SettingsView {
 
     /// Saves unless a folder is still being looked up in git.
     pub(super) fn request_save(&mut self, cx: &mut Context<Self>) {
-        if self.checking_repos == 0 {
+        if self.claude.checking_repos == 0 {
             self.save(cx);
         }
     }
@@ -191,27 +230,47 @@ impl SettingsView {
         if self.unsaved(cx) == 0 {
             cx.emit(SettingsEvent::Cancelled);
         } else {
-            self.asking = true;
-            window.focus(&self.keep_editing, cx);
+            self.saving.asking = true;
+            window.focus(&self.saving.keep_editing, cx);
             cx.notify();
         }
     }
 
     pub(super) fn stop_asking(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.asking = false;
+        self.saving.asking = false;
         self.focus_search(window, cx);
         cx.notify();
     }
 
     /// Esc: takes back the question, else empties the search, else closes.
     pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.asking {
+        if self.saving.asking {
             self.stop_asking(window, cx);
         } else if !self.search.read(cx).value().is_empty() {
             self.clear_search(window, cx);
             self.focus_search(window, cx);
         } else {
             self.request_close(window, cx);
+        }
+    }
+
+    pub(super) fn key_down(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = &ev.keystroke;
+        if key.key == "escape" {
+            cx.stop_propagation();
+            self.escape(window, cx);
+        } else if key.key == "s"
+            && key.modifiers.secondary(cx)
+            && !key.modifiers.shift
+            && !key.modifiers.alt
+        {
+            cx.stop_propagation();
+            self.request_save(cx);
         }
     }
 
@@ -246,17 +305,17 @@ impl SettingsView {
             .primary()
             .h(HIT_TARGET)
             .label("Save")
-            .disabled(self.checking_repos > 0)
+            .disabled(self.claude.checking_repos > 0)
             .on_click(cx.listener(|this, _, _, cx| this.request_save(cx)));
         let buttons = div().flex().flex_none().items_center().gap(space::SM);
-        let buttons = if self.asking {
+        let buttons = if self.saving.asking {
             let question = buttons
                 .child(div().text_size(text::SMALL).child("Save your changes?"))
                 .child(save)
                 .child(
                     Button::new("keep-editing")
                         .h(HIT_TARGET)
-                        .track_focus(&self.keep_editing)
+                        .track_focus(&self.saving.keep_editing)
                         .label("Keep editing")
                         .on_click(cx.listener(|this, _, window, cx| this.stop_asking(window, cx))),
                 )
@@ -292,7 +351,7 @@ impl SettingsView {
             .child(buttons);
         #[cfg(test)]
         let footer = {
-            let seen = self.footer.clone();
+            let seen = self.saving.footer.clone();
             footer.child(
                 gpui::canvas(move |bounds, _, _| seen.set(bounds), |_, _, _, _| ())
                     .absolute()

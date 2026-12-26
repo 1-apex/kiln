@@ -1,8 +1,11 @@
 use gpui::{
-    AnyElement, App, Context, Div, FontWeight, ScrollHandle, SharedString, Stateful, Window, div,
-    prelude::*, px,
+    AnyElement, App, Context, Div, Entity, FontWeight, ScrollHandle, SharedString, Stateful,
+    Window, div, prelude::*, px,
 };
+use gpui_base::ScrollBounce;
 use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::input::{Input, InputState};
+use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Selectable};
 use kiln_core::Settings;
 
@@ -26,7 +29,7 @@ impl SettingsView {
     pub(super) fn choose(&mut self, section: usize, window: &mut Window, cx: &mut Context<Self>) {
         cx.set_global(ChosenSection(section));
         self.scroll = ScrollHandle::new();
-        self.query = SharedString::default();
+        self.nav.query = SharedString::default();
         self.clear_search(window, cx);
     }
 
@@ -215,4 +218,110 @@ impl SettingsView {
                 )
             })
     }
+
+    pub(super) fn watch_search(search: &Entity<InputState>, cx: &mut Context<Self>) {
+        cx.observe(search, |this, search, cx| {
+            let query = search.read(cx).value();
+            if query != this.nav.query {
+                this.nav.query = query;
+                this.scroll.set_offset(Default::default());
+            }
+            cx.notify();
+        })
+        .detach();
+    }
+
+    pub(super) fn open_revealed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(key) = self.reveal.take() {
+            self.show_row(key, window, cx);
+        }
+    }
+
+    pub(super) fn header(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap(space::SM)
+            .px(space::XL)
+            .py(space::MD)
+            .child(
+                div()
+                    .text_size(text::HEADING)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Settings"),
+            )
+            .child(
+                div()
+                    .max_w(px(ROW_WIDTH))
+                    .child(Input::new(&self.search).cleanable(true)),
+            )
+            .children(self.refused_notice().map(|text| error_text(&text, cx)))
+    }
+
+    pub(super) fn body(
+        &self,
+        narrow: bool,
+        beside: bool,
+        draft: &Settings,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let content = self.content((!beside).then_some(draft), cx);
+        let area = div()
+            .id("settings-scroll")
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(space::LG)
+            .px(space::XL)
+            .py(space::MD)
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .children(content);
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .map(|body| {
+                if narrow {
+                    body.flex_col()
+                } else {
+                    body.flex_row()
+                }
+            })
+            .child(self.section_list(narrow, cx))
+            .child(
+                div()
+                    .id("settings-rows")
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                        if !*over {
+                            this.preview.hovered = None;
+                            cx.notify();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .child(
+                                ScrollBounce::new("settings-bounce", &self.scroll, area)
+                                    .enabled(true),
+                            )
+                            .vertical_scrollbar(&self.scroll),
+                    )
+                    .children(beside.then(|| self.preview_panel(draft, cx))),
+            )
+    }
+}
+
+#[derive(Default)]
+pub(in crate::settings_view) struct State {
+    /// The search text at the last change, to scroll back to the top when it changes.
+    query: SharedString,
 }

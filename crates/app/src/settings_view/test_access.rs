@@ -17,11 +17,11 @@ impl SettingsView {
     }
 
     pub fn asking(&self) -> bool {
-        self.asking
+        self.saving.asking
     }
 
     pub fn footer_bounds(&self) -> gpui::Bounds<gpui::Pixels> {
-        self.footer.get()
+        self.saving.footer.get()
     }
 
     /// The scrolled area of the rows.
