@@ -153,6 +153,19 @@ check stand
 result 8 "$got; $(ran)" "0, there 1, here 1; 0, there 0, here 1"
 rm crates/core/src/win.rs
 
+mkdir -p crates/app/src/phone
+got=
+for case in 'phone/plain.rs|fn any() {}' 'phone/gated.rs|#[cfg(windows)]' 'win.rs|#[cfg(windows)]'; do
+    printf '%s\nfn only() {}\n' "${case#*|}" > "crates/app/src/${case%%|*}"
+    git add . && git commit -qm phone
+    codes 0
+    check stand
+    got="$got$(ran); "
+done
+result "phone code is Linux only" "$got" "0, there 1, here 0; 0, there 1, here 0; 0, there 1, here 1; "
+git reset -q HEAD~3
+rm -r crates/app
+
 got=
 for status in 255 137; do
     SSH_MARK=1 SSH_CODE=$status check real

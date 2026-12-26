@@ -193,14 +193,14 @@ run_on() {
 
 # Committed changes that Linux alone cannot vouch for. With no base to compare with, yes.
 windows_change() {
-    local base files path pattern='cfg.*windows|target_os *= *"windows"'
+    local base files path pattern='cfg.*windows|target_os *= *"windows"' not_phone=':(top,exclude)crates/app/src/phone/'
     base=$(git merge-base HEAD origin/main 2>/dev/null) || return 0
-    files=$(git -c core.quotepath=off diff --name-only --no-renames "$base" HEAD) || return 0
-    ! grep -qE '^crates/app/src/(phone/|e2e/phone\.rs$)|(^|/)(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$' <<< "$files" || return 0
+    files=$(git -c core.quotepath=off diff --name-only --no-renames "$base" HEAD -- "$not_phone") || return 0
+    ! grep -qE '^crates/app/src/e2e/phone\.rs$|(^|/)(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$' <<< "$files" || return 0
     while IFS= read -r path; do
         [[ $path != *.rs ]] || ! git show "HEAD:$path" 2>/dev/null | grep -qE "$pattern" || return 0
     done <<< "$files"
-    git diff -U0 --no-renames "$base" HEAD -- '*.rs' | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' | grep -qE "$pattern"
+    git diff -U0 --no-renames "$base" HEAD -- '*.rs' "$not_phone" | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ' | grep -qE "$pattern"
 }
 
 # Both machines at once; red if either is. A build machine that drops out leaves the PC's result.
