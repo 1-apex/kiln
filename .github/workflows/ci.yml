@@ -1,6 +1,7 @@
 name: ci
 
-# A change to documents only builds nothing: no test reads them.
+# A push to main that changes only documents builds nothing: no test reads them.
+# A pull request runs every job whatever it changes, so no required check goes missing.
 on:
   push:
     branches: [main]
