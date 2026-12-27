@@ -586,9 +586,12 @@ fn leaving_the_bar_forgets_where_escape_went_back_to() {
 
 #[test]
 fn an_ended_session_is_not_named_by_a_number_given_out_again() {
+    let began = std::time::Instant::now();
     hook_beside_this_test();
     let mut h = Harness::new("bar-number-reuse");
+    eprintln!("e2e: harness start after {:?}", began.elapsed());
     let workspace = h.open_workspace();
+    eprintln!("e2e: workspace open after {:?}", began.elapsed());
     let area = area(&mut h);
     let settings = Settings {
         agent_command: format!("\"{}\"", fake_claude(&h).display()),
@@ -601,6 +604,7 @@ fn an_ended_session_is_not_named_by_a_number_given_out_again() {
             a.start(MAIN_WINDOW, Launch::Claude, None, cx);
         });
     });
+    eprintln!("e2e: agent start after {:?}", began.elapsed());
     h.wait_for("the Session", |h| {
         area.read_with(&h.cx, |a, _| {
             a.active_terminal(MAIN_WINDOW).is_some() && !a.sessions().is_empty()
