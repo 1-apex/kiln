@@ -40,8 +40,10 @@ EOF
 # Stand-ins for the two connection programs: the first line sent is the `set --` line.
 cat > "$tmp/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
-IFS= read -r line
+IFS= read -r line || exit 0
 eval "$line"
+# The sweep before a run and the clean-up after it are not runs.
+case ${1:-} in preflight | cleanup) exit 0 ;; esac
 echo "${4:-}" >> "$SSH_LOG"
 [ -z "${SSH_MARK:-}" ] || echo 'kiln: cargo-start'
 exit "${SSH_CODE:-0}"

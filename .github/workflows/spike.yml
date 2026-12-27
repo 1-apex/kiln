@@ -79,6 +79,12 @@ jobs:
           rustup toolchain install   # reads spike/rust-toolchain.toml
           rustc --version
 
+      - name: Shared compile cache
+        if: runner.environment == 'self-hosted'
+        working-directory: .
+        shell: bash
+        run: bash .github/scripts/ci-use-sccache.sh
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: runner.environment == 'github-hosted'
         with:
@@ -112,3 +118,9 @@ jobs:
           RUST_LOG: info
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
         run: xvfb-run -a -s "-screen 0 1280x1024x24" cargo run -- --smoke
+
+      - name: Delete the build output
+        if: always() && runner.environment == 'self-hosted'
+        working-directory: .
+        shell: bash
+        run: bash .github/scripts/ci-drop-target.sh

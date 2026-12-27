@@ -88,6 +88,12 @@ jobs:
           rustup toolchain install
           rustc --version
 
+      # Not for a run that publishes: that one builds from nothing.
+      - name: Shared compile cache
+        if: runner.environment == 'self-hosted' && !inputs.publish
+        shell: bash
+        run: bash .github/scripts/ci-use-sccache.sh
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: runner.environment == 'github-hosted' && !inputs.publish
         with:
@@ -96,7 +102,7 @@ jobs:
       # One release build folder per machine, shared by its runners, so a package run is warm
       # whichever runner takes it (cargo locks it). A run that publishes builds from nothing.
       # Cargo judges freshness by file times, and each runner has its own checkout: without the touch,
-      # one whose files are older than another runner's build would pack that build. Dependencies stay.
+      # one whose files are older than another runner's build would pack that build. Dependencies stay unless the job's last step empties the folder.
       - name: build folder
         env:
           PUBLISH: ${{ inputs.publish }}
@@ -228,6 +234,13 @@ jobs:
           if-no-files-found: error
           # The repo is public, so any signed-in GitHub user can download these.
           retention-days: 14
+
+      - name: Delete the build output
+        if: always() && runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then set -- "$RUNNER_WORKSPACE/../../../package-target"; fi
+          bash .github/scripts/ci-drop-target.sh "$@"
 
   draft-release:
     needs: package

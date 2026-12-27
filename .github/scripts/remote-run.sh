@@ -13,14 +13,14 @@ inside() {
         exit 1
     }
     rm -f "$bundle"
-    find "${bundle%/*}" -maxdepth 1 -name '*.bundle' -mmin +1440 -delete
     echo "kiln: cargo-start"
     exec bash .github/scripts/steps.sh "$@"
 }
 
 main() {
-    local lane=$1 sha=$2 bundle=$D/incoming/$3 slots=$4 code=0
+    local lane=$1 sha=$2 bundle=$D/incoming/$3 run_id=${3%.bundle} slots=$4 code=0
     shift 4
+    use_sccache
     in_slot "$slots" "$lane" bash -c "$(declare -f inside); inside \"\$@\"" inside \
         "$D/lanes/$lane/src" "$sha" "$bundle" "$@" || code=$?
     [ "$code" != 75 ] || rm -f "$bundle"

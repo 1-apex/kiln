@@ -17,9 +17,11 @@ The runners of one self-hosted machine take turns to run tests: the `test` jobs 
 
 Windows smoke cannot run on a self-hosted runner: a Windows service has no desktop, so GPUI starts headless and opens no window.
 
-A push or pull request that changes only `docs/`, root `*.md` files or `LICENSE` starts no `ci` run, so the last code commit's run is the one to check.
+A pull request always starts a `ci` run, and every job runs, even if it changes only documents (`docs/`, root `*.md` files or `LICENSE`). A push to `main` of documents only starts nothing.
 
-`ci` and `spike` run on pull requests (drafts too), on pushes to `main` and by hand. A push to a branch without a pull request starts nothing. A pull request run checks the merge with the base, so a conflicting pull request starts no run. Screenshots are the `e2e-<os>` artifacts of the run.
+A run started by hand is a complete run of every job, on a draft's head too. Every `ci` job has a time limit of 60 minutes, and `ci` builds and tests with the lockfile as committed (`--locked`).
+
+`ci` and `spike` run on pull requests (drafts too), on pushes to `main` and by hand. A push to a branch without a pull request starts nothing. A pull request run checks the merge with the base, so a conflicting pull request starts no run. After a stacked pull request's base changes, no run starts by itself: push to it or reopen it before merging. Screenshots are the `e2e-<os>` artifacts of the run.
 
 ## Keeping other people off the machines
 
@@ -78,8 +80,17 @@ export RUSTC_WRAPPER="$USERPROFILE/tools/sccache-0.23.0/sccache.exe"
 export SCCACHE_CACHE_SIZE=30G SCCACHE_BASEDIRS_GIT_ROOT=true SCCACHE_IGNORE_SERVER_IO_ERROR=1
 ```
 
+## Ephemeral builds
+
+Builds do not persist. The shared compile cache and the cargo home do: no clean-up step deletes them.
+
+- Build machine: a green run deletes its lane and bundle, after its logs and test images are copied to `target/build-machine` here. A red run deletes the build output and the bundle; it keeps the logs and, after a test run, the source `bless.sh` needs. A successful bless deletes the lane. A run fetches from and cleans a lane only while it holds that run's id and no run holds it; otherwise it says so and leaves the lane. A failed fetch keeps the earlier `target/build-machine`, and after a red run the test images stay in the lane. Every new run first deletes lanes and bundles older than 24 hours that no run holds. With under 20 GB free, no run starts there.
+- Own runners: each job's last step deletes `target` and `spike/target`, only when `sccache` ran compiles during that job without cache errors. Otherwise it keeps them (under the 30 GB cap) and prints why. The Linux runners' server is the service `kiln-ci-sccache`; Windows runners have no cache yet. A Linux package job empties `package-target` too (the folder itself stays), after uploading its installer and under the same rule.
+- sccache: the build account's `~/.local/opt/sccache-0.23.0` for check runs, `/usr/local/bin/sccache` for the Linux runners, 20 GB each, over a socket. Without it, check runs build from nothing and say so.
+- Whoever merges a branch also removes its worktree and its lane (`kiln-remote/lanes/<folder name>`), once the merge is checked.
+
 ## Package builds
 
-`gh workflow run package.yml --ref <branch>`. It runs only by hand and only for the owner, one run at a time (a newer waiting run replaces an older waiting one). The runners of one machine share a release build folder (`package-target`, beside the runner folders). Dependencies stay built there; Kiln's own crates are rebuilt each run. A run with `publish` ticked builds from nothing. Installers are kept as run artifacts for 14 days.
+`gh workflow run package.yml --ref <branch>`. It runs only by hand and only for the owner, one run at a time (a newer waiting run replaces an older waiting one). The runners of one machine share a release build folder (`package-target`, beside the runner folders). Dependencies stay built there unless a job empties it (see Ephemeral builds); Kiln's own crates are rebuilt each run. A run with `publish` ticked builds from nothing. Installers are kept as run artifacts for 14 days.
 
 No Docker: it cannot build the macOS or the Windows MSVC installers, the build is already reused outside a container, and giving `kiln-ci` access to Docker would be as good as root.
