@@ -401,10 +401,7 @@ fn an_installed_browser_gives_a_picture() {
         method: "Page.navigate",
         params: json!({ "url": format!("file:///{}", path.trim_start_matches('/')) }),
     }]);
-    capture
-        .kept()
-        .recv_timeout(DEADLINE)
-        .unwrap();
+    capture.kept().recv_timeout(DEADLINE).unwrap();
     chrome.kill();
     let pages = page_shots::compare(&dirs.page_shots_dir("s1"), &[]);
     assert!(pages[0].url.ends_with("page.html"), "{}", pages[0].url);
