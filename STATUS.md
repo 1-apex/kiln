@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-26_
+_Last updated: 2026-12-27_
 
 Plan: [docs/PLAN.md](docs/PLAN.md) · Phases: [docs/PHASES.md](docs/PHASES.md) · ADRs: [docs/adr/](docs/adr/) · CI: [docs/CI.md](docs/CI.md) · Speed: [docs/CI-SPEED.md](docs/CI-SPEED.md), [speed page](docs/speed-tracking.html) · Manual checks: [MANUAL-CHECKS.md](MANUAL-CHECKS.md)
 
-Current round (pull request #22): follow-up fixes for phone, Ghost, graph, tests, usage and result cards. Deferred by the owner: the Claude settings check, the app-side card fixes and the other small items. Last run: [plan status](docs/plans/2026-12-25-cards-bars-panels-speed/STATUS.md).
+Last run: the app split (pull requests #23 to #49 and its closing one, [plan status](docs/plans/2026-12-26-app-split/STATUS.md)). Deferred by the owner: the Claude settings check and the other small items.
 
 Speed targets still open: CI wall median under 240 s (383 s, n 1 of 10); tokens per sub-phase 1.44 M weighted against a 0.91 M target.
 
@@ -19,14 +19,13 @@ Not tried by hand: phone notifications (64.2), graph view, most screens.
 
 ## In progress
 
-- App split, on the run branch, not yet on `main`: shared-places rule and timing baseline; check script narrowed to the change, with slots, build-machine runs, CI first, Linux baselines and one full set per merge batch; model crate with six modules; `app`, `settings_view`, `terminal_area` and `phone/api` split into child files; e2e load fixes; cards panel minors. CI proof of the CI-first wait is still open. First batch: draft pull request #23. Left: the other splits and modules, the remaining load-test fixes, one CI result and the rules for `main`.
+- App split: on `main` through pull requests #23 to #49; SP-31 (counts and the plan copy) has its own closing pull request. SP-29 (higher local limit, left at 4): merged (#49), closed by the owner. Counts: [CI-SPEED.md](docs/CI-SPEED.md#counts-of-the-app-split-run-m).
 
 ## Next
 
-1. The owner's merge of pull request #22.
-2. CI speed, from [CI-SPEED.md](docs/CI-SPEED.md): keep the test job green; keep other load off the Windows runners; shorten the slowest e2e tests and fix flaky ones; agent loop; move gpui-free modules out of `app` (ADR-0026).
-3. Open minors (handoff queue): 60.2 grown-box layout and tests; 64.2 push sends one at a time and drops non-404/410 errors silently; flaky notify e2e timeouts; `spike/target` is uncapped.
-4. README pictures; package workflow.
+1. CI speed, from [CI-SPEED.md](docs/CI-SPEED.md): keep the test job green; keep other load off the Windows runners; shorten the slowest e2e tests and fix flaky ones; agent loop.
+2. Open minors (handoff queue): 60.2 grown-box layout and tests; 64.2 push sends one at a time and drops non-404/410 errors silently; flaky notify e2e timeouts; `spike/target` is uncapped; app split [minor findings](docs/plans/2026-12-26-app-split/STATUS.md#minor-findings).
+3. README pictures; package workflow.
 
 ## Dropped
 
