@@ -1,20 +1,11 @@
-use super::CardView;
-use super::Condensed;
-use super::DECISION_CHARS;
-use super::DECISION_LINES;
-use super::EvidenceView;
-use super::INFO_CHARS;
-use super::INFO_LINES;
-use super::OptionRow;
-use super::ScriptView;
 use super::answers::answer_given;
-use super::condense;
-use super::is_put_aside;
 use super::pr::pr_lines;
-use super::primary_option;
-use super::relative_time;
 use super::view::proposal_of;
-use super::who_line;
+use super::{
+    CardView, Condensed, DECISION_CHARS, DECISION_LINES, EvidenceView, INFO_CHARS, INFO_LINES,
+    OptionRow, PrLines, ScriptView, condense, is_put_aside, primary_option, relative_time,
+    who_line,
+};
 use crate::result_view::result_view;
 use kiln_core::cards::{Card, CardKind, CardOption, DECISION_META};
 use kiln_core::pr_card::PrFacts;
@@ -29,58 +20,15 @@ use std::collections::HashSet;
 ///
 /// At `let folded = card.kind == CardKind::Decision && …`: A resolved Decision folds to its
 /// question and the answer given.
-///
-/// At `primary: primary_option(card)`: No Enter shortcut on a Script card: saving takes a
-/// deliberate click.
 pub fn card_view(card: &Card, expanded: bool, now: OffsetDateTime) -> CardView {
-    let (lines, chars) = match card.kind {
-        CardKind::Info => (INFO_LINES, INFO_CHARS),
-        CardKind::Decision => (DECISION_LINES, DECISION_CHARS),
-    };
     let proposed = card.is_open() && proposals::is_proposed(card);
-    let (lines, chars) = if proposed {
-        (usize::MAX, usize::MAX)
-    } else {
-        (lines, chars)
-    };
     let leads = card.kind == CardKind::Decision && card.answer.is_some();
-    let shown_body = if leads { "" } else { card.body_md.as_str() };
-    let short = condense(shown_body, lines, chars);
-    let expandable = short.truncated;
-    let show_full = expanded && expandable;
-    let body = if show_full {
-        Condensed {
-            text: card.body_md.trim().to_owned(),
-            truncated: false,
-        }
-    } else {
-        short
-    };
+    let (body, expandable, show_full) = body_of(card, expanded, proposed, leads);
     let is_script = card.is_open() && script::is_script(card);
-    // Saving waits for a view that shows the draft: for a Script its steps, for a Skill or a hook
-    // none yet.
-    let unseen_save = |o: &&CardOption| {
-        (is_script && o.key == script::SAVE)
-            || (proposals::is_proposal(card)
-                && proposals::Destination::from_option(&o.key).is_some())
-    };
     let pr = PrFacts::of(card)
         .filter(|_| card.is_open())
         .map(|f| pr_lines(&f));
-    let rows = if card.kind == CardKind::Decision
-        && card.is_open()
-        && !script::is_script(card)
-        && !proposed
-        && pr.is_none()
-    {
-        card.options
-            .iter()
-            .filter(|o| !unseen_save(o))
-            .map(OptionRow::from)
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let rows = rows_of(card, is_script, proposed, pr.as_ref());
     let folded = card.kind == CardKind::Decision && !card.is_open() && !script::is_script(card);
     let body = if folded {
         Condensed {
@@ -90,15 +38,7 @@ pub fn card_view(card: &Card, expanded: bool, now: OffsetDateTime) -> CardView {
     } else {
         body
     };
-    let detail = if leads { card.body_md.trim() } else { "" };
-    let backed = !folded && (!detail.is_empty() || !card.evidence.is_empty());
-    let evidence = backed.then(|| EvidenceView {
-        detail: detail.to_owned(),
-        files: card.evidence.files.clone(),
-        diff: card.evidence.diff,
-        image: card.evidence.image.clone(),
-        mock: card.evidence.mock.clone(),
-    });
+    let evidence = evidence_of(card, leads, folded);
     CardView {
         terminal: None,
         id: card.id.clone(),
@@ -118,12 +58,7 @@ pub fn card_view(card: &Card, expanded: bool, now: OffsetDateTime) -> CardView {
         put_aside: is_put_aside(card),
         evidence,
         unfolded: false,
-        facts: card
-            .meta
-            .get("facts")
-            .and_then(|f| f.as_str())
-            .filter(|_| !folded)
-            .map(str::to_owned),
+        facts: facts_of(card, folded),
         body,
         expandable: expandable && !folded && card.result.is_none(),
         expanded: show_full,
@@ -131,18 +66,8 @@ pub fn card_view(card: &Card, expanded: bool, now: OffsetDateTime) -> CardView {
         part_open: None,
         wide: false,
         grown: None,
-        options: if card.is_open() {
-            card.options
-                .iter()
-                .filter(|o| !unseen_save(o))
-                .cloned()
-                .collect()
-        } else {
-            Vec::new()
-        },
-        primary: primary_option(card)
-            .filter(|_| card.is_open() && !is_script && !proposed && pr.is_none())
-            .map(|o| o.key.clone()),
+        options: options_of(card, is_script),
+        primary: primary_of(card, is_script, proposed, pr.as_ref()),
         resolved: answer_given(card),
         can_open: card.session.is_some() || card.ticket.is_some(),
         show_session: false,
@@ -154,6 +79,100 @@ pub fn card_view(card: &Card, expanded: bool, now: OffsetDateTime) -> CardView {
     }
 }
 
+fn body_of(card: &Card, expanded: bool, proposed: bool, leads: bool) -> (Condensed, bool, bool) {
+    let (lines, chars) = match card.kind {
+        CardKind::Info => (INFO_LINES, INFO_CHARS),
+        CardKind::Decision => (DECISION_LINES, DECISION_CHARS),
+    };
+    let (lines, chars) = if proposed {
+        (usize::MAX, usize::MAX)
+    } else {
+        (lines, chars)
+    };
+    let shown_body = if leads { "" } else { card.body_md.as_str() };
+    let short = condense(shown_body, lines, chars);
+    let expandable = short.truncated;
+    let show_full = expanded && expandable;
+    let body = if show_full {
+        Condensed {
+            text: card.body_md.trim().to_owned(),
+            truncated: false,
+        }
+    } else {
+        short
+    };
+    (body, expandable, show_full)
+}
+
+// Saving waits for a view that shows the draft: for a Script its steps, for a Skill or a hook
+// none yet.
+fn unseen_save(card: &Card, is_script: bool, o: &CardOption) -> bool {
+    (is_script && o.key == script::SAVE)
+        || (proposals::is_proposal(card) && proposals::Destination::from_option(&o.key).is_some())
+}
+
+fn rows_of(card: &Card, is_script: bool, proposed: bool, pr: Option<&PrLines>) -> Vec<OptionRow> {
+    if card.kind == CardKind::Decision
+        && card.is_open()
+        && !script::is_script(card)
+        && !proposed
+        && pr.is_none()
+    {
+        card.options
+            .iter()
+            .filter(|o| !unseen_save(card, is_script, o))
+            .map(OptionRow::from)
+            .collect()
+    } else {
+        Vec::new()
+    }
+}
+
+fn evidence_of(card: &Card, leads: bool, folded: bool) -> Option<EvidenceView> {
+    let detail = if leads { card.body_md.trim() } else { "" };
+    let backed = !folded && (!detail.is_empty() || !card.evidence.is_empty());
+    backed.then(|| EvidenceView {
+        detail: detail.to_owned(),
+        files: card.evidence.files.clone(),
+        diff: card.evidence.diff,
+        image: card.evidence.image.clone(),
+        mock: card.evidence.mock.clone(),
+    })
+}
+
+fn facts_of(card: &Card, folded: bool) -> Option<String> {
+    card.meta
+        .get("facts")
+        .and_then(|f| f.as_str())
+        .filter(|_| !folded)
+        .map(str::to_owned)
+}
+
+fn options_of(card: &Card, is_script: bool) -> Vec<CardOption> {
+    if card.is_open() {
+        card.options
+            .iter()
+            .filter(|o| !unseen_save(card, is_script, o))
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    }
+}
+
+/// At `primary: primary_option(card)`: No Enter shortcut on a Script card: saving takes a
+/// deliberate click.
+fn primary_of(
+    card: &Card,
+    is_script: bool,
+    proposed: bool,
+    pr: Option<&PrLines>,
+) -> Option<String> {
+    primary_option(card)
+        .filter(|_| card.is_open() && !is_script && !proposed && pr.is_none())
+        .map(|o| o.key.clone())
+}
+
 pub fn shows_session(view: &CardView, listed: &HashSet<String>) -> bool {
     (view.facts.is_some() || view.result.is_some())
         && view.session.as_ref().is_some_and(|s| listed.contains(s))
@@ -162,22 +181,12 @@ pub fn shows_session(view: &CardView, listed: &HashSet<String>) -> bool {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use crate::cards_model::CardView;
-    use crate::cards_model::OptionRow;
-    use crate::cards_model::Preview;
-    use crate::cards_model::ProposalView;
-    use crate::cards_model::ScriptView;
-    use crate::cards_model::card_view;
-    use crate::cards_model::delivery_view;
-    use crate::cards_model::primary_option;
-    use crate::cards_model::relative_time;
-    use crate::cards_model::shows_session;
-    use crate::cards_model::sightings;
     use crate::cards_model::tests::{at, card};
-    use crate::cards_model::who_line;
-    use crate::cards_model::with_proposal;
-    use crate::cards_model::with_script;
-    use crate::cards_model::with_session;
+    use crate::cards_model::{
+        CardView, OptionRow, Preview, ProposalView, ScriptView, card_view, delivery_view,
+        primary_option, relative_time, shows_session, sightings, who_line, with_proposal,
+        with_script, with_session,
+    };
     use kiln_core::cards::{CardKind, CardOption, FileRef, Resolution};
     use kiln_core::proposals;
     use kiln_core::review::deliver::{Block, Delivery, DeliveryStatus, Verdict, Wait};

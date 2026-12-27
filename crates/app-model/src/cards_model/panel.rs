@@ -167,12 +167,8 @@ pub fn open_counts(cards: &[Card]) -> (usize, usize) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use crate::cards_model::CardFilter;
-    use crate::cards_model::PanelState;
-    use crate::cards_model::hold_order;
-    use crate::cards_model::open_counts;
     use crate::cards_model::tests::{at, card};
-    use crate::cards_model::visible;
+    use crate::cards_model::{CardFilter, PanelState, hold_order, open_counts, visible};
     use kiln_core::cards::{CardKind, CardOption, Resolution};
 
     #[test]

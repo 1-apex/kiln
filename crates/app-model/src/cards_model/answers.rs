@@ -1,6 +1,4 @@
-use super::CardView;
-use super::OptionRow;
-use super::who_line;
+use super::{CardView, OptionRow, who_line};
 use kiln_core::cards::{ANSWERED_FROM, Card, CardKind, CardOption, DECLINE, OTHER, PASSED};
 use kiln_core::drift::short_id;
 use kiln_core::pr_card;
@@ -146,18 +144,12 @@ pub(super) fn answer_said(card: &Card) -> Option<String> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use crate::cards_model::How;
-    use crate::cards_model::OptionRow;
-    use crate::cards_model::PanelState;
-    use crate::cards_model::answer_for;
     use crate::cards_model::answers::answer_given;
-    use crate::cards_model::card_view;
-    use crate::cards_model::effective_choice;
-    use crate::cards_model::open_counts;
-    use crate::cards_model::outgoing;
-    use crate::cards_model::stepped;
     use crate::cards_model::tests::{at, card, rows};
-    use crate::cards_model::visible;
+    use crate::cards_model::{
+        How, OptionRow, PanelState, answer_for, card_view, effective_choice, open_counts, outgoing,
+        stepped, visible,
+    };
     use kiln_core::cards::{CardKind, CardOption, DECISION_META, DECLINE, Resolution};
 
     #[test]

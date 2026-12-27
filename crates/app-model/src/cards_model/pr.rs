@@ -114,12 +114,8 @@ pub fn successor<'a>(old: &Card, cards: &'a [Card]) -> Option<&'a Card> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use crate::cards_model::PrLines;
-    use crate::cards_model::card_view;
-    use crate::cards_model::picture_width;
-    use crate::cards_model::pr_says;
-    use crate::cards_model::successor;
     use crate::cards_model::tests::{at, card};
+    use crate::cards_model::{PrLines, card_view, picture_width, pr_says, successor};
     use kiln_core::cards::{CardKind, Label, Resolution};
     use kiln_core::decide::REPLACED;
     use kiln_core::github::Checks;

@@ -65,11 +65,8 @@ pub fn condense(body: &str, max_lines: usize, max_chars: usize) -> Condensed {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use crate::cards_model::Condensed;
-    use crate::cards_model::DECISION_LINES;
-    use crate::cards_model::card_view;
-    use crate::cards_model::condense;
     use crate::cards_model::tests::{at, card};
+    use crate::cards_model::{Condensed, DECISION_LINES, card_view, condense};
     use kiln_core::cards::CardKind;
 
     #[test]
