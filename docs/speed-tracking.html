@@ -31,7 +31,7 @@ th,td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-alig
      issues: what agents reported, each {"times": number, "issue": string, "done": string, "gain": string}. -->
 <script type="application/json" id="data">
 {
- "updated": "2026-12-25",
+ "updated": "2026-12-27",
  "ciWall": {"median_s": 383, "n": 1, "runs": [51896923272], "target_s": 240},
  "tokensPerSubPhase": {"median_m": 1.44, "n": 47, "target_m": 0.91},
  "issues": [
@@ -54,7 +54,7 @@ th,td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-alig
   {"times": 2, "issue": "rtk warns No hook installed on every call", "done": "Not fixed: the warning is rtk's; its setup command would bring the rewrite hook back.", "gain": "not measured"},
   {"times": 2, "issue": "The test helper for opening a Settings section was test-only", "done": "Fixed: it can be used.", "gain": "not measured"}
  ],
- "basis": "565 transcript files (12-21 to 12-24), 20186 tool calls, the earlier retro, CI logs of runs 51677279896 and 51702320045; later figures from 51706046333, 51707724041 (2d7e45e), 51710275450 and 51711905776 (PR #17, three macOS shards). Hours are summed over parallel agents and include permission waits.",
+ "basis": "565 transcript files (12-21 to 12-24), 20186 tool calls, the earlier retro, CI logs of runs 51677279896 and 51702320045; later figures from 51706046333, 51707724041 (2d7e45e), 51710275450 and 51711905776 (PR #17, three macOS shards). Hours are summed over parallel agents and include permission waits. App split run: agent time and full runs counted from agents' transcripts, test names from two ci runs on main.",
  "reach": [
   "CI wall: red or loaded runs 8.8-11.6 min to about 3.5-5 (estimate, 60-70% less). Median green 5.1 to about 3.0-3.3 (estimate, 35-40% less): 50% not proven, hosted macOS (about 1.9 min setup and compile) limits the run. 75%: not reachable with the full matrix.",
   "CI wall target, median of the last ten green runs on a ready pull request under 240 s: open, n 1 of 10, median 383 s (51896923272, all green). Levers tried: test shards split by hash (predicted 179, 268 and 228 s; before and after not measured); shorter timers in two slow tests (19.4 to 2.0 s and 12.9 to 9.0 s each); one Windows run whose longest path was 438 s, not like for like. Draft-pull-request runs, which skip macOS tests, took 440 s (51823492344) and 392 s (51863359113). Left: a warm before and after pair and ten green runs on a ready pull request.",
@@ -99,6 +99,12 @@ th,td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-alig
    {"m": "Permission classifier 'no verdict' errors", "base": {"v": 224, "u": "calls", "k": "measured", "note": "all sessions"}, "cur": {"v": 76, "u": "calls", "k": "measured", "note": "since 12-24 16:20"}, "target": "0", "status": "open", "nochange": true},
    {"m": "Usage limit stall", "base": {"v": 7.8, "u": "h", "k": "measured", "note": "02:08 to 10:05"}, "cur": null, "target": "0", "status": "open"}
   ]},
+  {"name": "App split run", "rows": [
+   {"m": "Agents counted", "base": {"v": 177, "u": "agents", "k": "measured", "note": "run of 2026-12-25: 96 builders, 24 fixers, 53 reviewers, 4 runners"}, "cur": {"v": 53, "u": "agents", "k": "measured", "note": "30 builders, 2 fixers, 15 reviewers, 6 runners; 2026-12-26 08:16 to 12-27 06:29 UTC, after pull request 49, closing pull request not yet open; only agents that name the plan; the runs differ in size and work"}, "status": "measured"},
+   {"m": "Full local runs by builders, fixers and reviewers", "base": {"v": 113, "u": "runs", "k": "measured", "note": "114 with one by a runner; a full run was the whole workspace on the build machine"}, "cur": {"v": 10, "u": "runs", "k": "measured", "note": "12 with two by runners, 3 of them with --workspace; counts check calls, which without --workspace check only what the change touches, so 12 is neither a floor nor a ceiling; during the run local checks became narrow and the full test run moved to pull request CI, so this number is no longer a goal"}, "status": "not comparable", "nochange": true},
+   {"m": "Share of agent minutes in checks", "base": {"v": 61.4, "u": "%", "k": "measured", "note": "1386.6 of 2259.0 agent minutes"}, "cur": {"v": 62.6, "u": "%", "k": "measured", "note": "787.4 of 1257.0 agent minutes; a background check counts until its finishing notice, and one such call took 136 min; the runs differ in size and work, so 1.2 points does not show that checks got slower; a rerun can give other totals"}, "status": "open"},
+   {"m": "macOS test names, three shards", "base": {"v": 2122, "u": "tests", "k": "measured", "note": "ci run on main before the split (51906850987)"}, "cur": {"v": 2144, "u": "tests", "k": "measured", "note": "ci run on main after the split's last merged change (52068260866); none lost, 22 added"}, "status": "none lost"}
+  ]},
   {"name": "Command output", "rows": [
    {"m": "Tokens reaching the model, 10 commands: rtk", "base": {"v": 2249320, "u": "tokens", "k": "measured", "note": "raw; 91432 without the git diff"}, "cur": {"v": 47322, "u": "tokens", "k": "measured", "note": "29225 without the git diff"}, "status": "open"},
    {"m": "Tokens reaching the model, 10 commands: Kiln trimming", "base": {"v": 2249320, "u": "tokens", "k": "measured", "note": "raw; 91432 without the git diff"}, "cur": {"v": 10355, "u": "tokens", "k": "measured", "note": "8456 without the git diff"}, "status": "open"},
@@ -132,7 +138,7 @@ th,td{border:1px solid var(--line);padding:5px 8px;text-align:left;vertical-alig
   {"where": "Local/CI", "what": "debug = line-tables-only in the dev profile (CI already sets it)", "saving": "clean 369 to 239 s, incremental 15.4 to 12.5 s", "k": "measured", "status": "proposed"},
   {"where": "Local", "what": "Targeted-check script; builder hands the result to the reviewer; full set once per batch", "saving": "about 2 min per extra workspace run", "k": "estimate", "status": "proposed"},
   {"where": "CI/local", "what": "Fix flaky, timing and slow e2e tests", "saving": "fewer reruns and triage, shorter test tail", "k": "estimate", "status": "proposed"},
-  {"where": "Local", "what": "App split: move phone and model code to a gpui-free crate, then consider splitting the gpui side (needs an ADR; does not shorten CI clean builds)", "saving": "10-30 s on those edits; later maybe 30-50% of app incremental", "k": "estimate", "status": "proposed"},
+  {"where": "Local", "what": "App split: model code moved to a gpui-free crate (does not shorten CI clean builds)", "saving": "one model edit to its test result, warm build, median of five: 11.601 to 2.481 s", "k": "measured", "status": "verified"},
   {"where": "Local", "what": "Log build slot waits in cargo-slot.ps1", "saving": "measurement only", "k": "estimate", "status": "proposed"},
   {"where": "Local", "what": "No sleep-poll rule", "saving": "poll time 0.63 h in the last window", "k": "measured", "status": "verified"},
   {"where": "Local", "what": "Targeted checks by role", "saving": "not measured yet", "status": "built"},
