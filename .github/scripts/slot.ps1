@@ -85,7 +85,9 @@ public static class KilnJob
 }
 '@
     [KilnJob]::Enter()
-    [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
+    # CI's test lock keeps its normal priority: see ci-lock.sh.
+    $priority = if ($env:KILN_SLOT_PRIORITY) { $env:KILN_SLOT_PRIORITY } else { 'BelowNormal' }
+    [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = $priority
 
     # A command that is a script, not an .exe, is run through Git's bash.
     if (-not $command.EndsWith('.exe', 'OrdinalIgnoreCase')) {
