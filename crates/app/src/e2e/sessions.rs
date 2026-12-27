@@ -232,6 +232,51 @@ fn a_claude_session_that_exits_leaves_a_usable_shell() {
     });
 }
 
+/// A Session snapshots the repository its folder is in: that must never be the checkout.
+#[test]
+fn a_session_in_the_workspace_snapshots_only_the_workspace() {
+    hook_beside_this_test();
+    let mut h = Harness::new("own-repository");
+    h.open_workspace();
+    let ws = h.root.join("ws");
+    let top = |folder: &std::path::Path| {
+        let out = std::process::Command::new("git")
+            .args(["rev-parse", "--show-toplevel"])
+            .current_dir(folder)
+            .output()
+            .expect("git");
+        let top = String::from_utf8(out.stdout).expect("a path");
+        std::fs::canonicalize(top.trim_end()).expect("a top level")
+    };
+    let own = std::fs::canonicalize(&ws).expect("the workspace");
+    assert_eq!(top(&ws), own);
+
+    let fake = fake_claude(&h);
+    let area = area(&mut h);
+    let settings = Settings {
+        agent_command: format!("\"{}\"", fake.display()),
+        playwright_mcp_command: String::new(),
+        ..Settings::load_from(&h.dirs).expect("settings")
+    };
+    h.cx.update(|cx| {
+        area.update(cx, |a, cx| {
+            let ws = kiln_core::Workspace::open(&ws).expect("Workspace");
+            a.set_context(ws, settings);
+            a.start(MAIN_WINDOW, Launch::Claude, None, cx);
+        });
+    });
+    h.wait_for("the Session", |h| {
+        area.read_with(&h.cx, |a, _| {
+            a.active_terminal(MAIN_WINDOW).is_some() && !a.sessions().is_empty()
+        })
+    });
+    let (_, t) = active(&mut h, &area);
+    wait_agent(&mut h, &t);
+    let cwd = area.read_with(&h.cx, |a, _| a.sessions()[0].cwd.clone());
+    assert_eq!(top(std::path::Path::new(&cwd)), own);
+    h.finish();
+}
+
 pub(super) fn send(h: &mut Harness, event: PlatformInput) {
     h.update(|window, cx| window.dispatch_event(event, cx));
     h.settle();

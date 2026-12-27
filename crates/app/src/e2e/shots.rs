@@ -102,9 +102,24 @@ fn write(path: &Path, text: &str) {
 }
 
 /// Git with a fixed identity and date and no user configuration, so that hashes never change.
-fn git(repo: &Path, args: &[&str]) {
+pub(super) fn git(repo: &Path, args: &[&str]) {
     let none = if cfg!(windows) { "NUL" } else { "/dev/null" };
-    let out = Command::new("git")
+    let mut cmd = Command::new("git");
+    // Inherited from a git hook, these would point the command at that repository, not `repo`.
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_PREFIX",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_NAMESPACE",
+    ] {
+        cmd.env_remove(var);
+    }
+    let out = cmd
         .args(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
         .args(args)
         .current_dir(repo)

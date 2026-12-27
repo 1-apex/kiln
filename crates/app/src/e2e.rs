@@ -193,6 +193,16 @@ fn lock_name(name: &str) -> fs::File {
     file
 }
 
+/// Makes `folder` a repository of its own that ignores all it holds, as the ignored `target/` of
+/// the checkout did, so that no Session in it snapshots the checkout.
+fn own_repository(folder: &Path) {
+    shots::git(folder, &["init", "-q", "-b", "main", "--template="]);
+    let info = folder.join(".git/info");
+    fs::create_dir_all(&info).expect("git info folder");
+    fs::write(info.join("exclude"), "*\n").expect("git exclude");
+    shots::git(folder, &["commit", "-q", "--allow-empty", "-m", "init"]);
+}
+
 #[test]
 #[should_panic(expected = "two tests must not share a Harness name")]
 fn a_second_harness_with_one_name_fails() {
@@ -227,6 +237,7 @@ impl Harness {
         let root = PathBuf::from("../../target/e2e").join(name);
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("scratch dir");
+        own_repository(&root);
         let base = match absolute {
             true => std::path::absolute(&root).expect("absolute root"),
             false => root.clone(),
@@ -361,6 +372,7 @@ impl Harness {
     fn open_workspace(&mut self) -> Workspace {
         let folder = self.root.join("ws");
         fs::create_dir_all(&folder).expect("workspace folder");
+        own_repository(&folder);
         let ws = Workspace::init(&folder, "kiln").expect("init Workspace");
         let (view, opened) = (self.view.clone(), ws.clone());
         self.update(|window, cx| {

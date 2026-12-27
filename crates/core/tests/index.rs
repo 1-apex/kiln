@@ -324,10 +324,12 @@ fn watcher_updates_the_index_after_file_changes() {
 /// mapped `-shm` file and kills the process with SIGBUS.
 #[test]
 fn many_threads_can_create_and_use_a_new_index_at_once() {
-    for _ in 0..40 {
+    for round in 1..=40 {
+        let began = std::time::Instant::now();
         let env = Env::new();
         env.write("kiln-1.md", &ticket_text("kiln-1", "Not Started", T0, ""));
         let start = std::sync::Barrier::new(8);
+        eprintln!("round {round}: set up after {:?}", began.elapsed());
         std::thread::scope(|scope| {
             for _ in 0..8 {
                 scope.spawn(|| {
@@ -338,6 +340,7 @@ fn many_threads_can_create_and_use_a_new_index_at_once() {
                 });
             }
         });
+        eprintln!("round {round}: done after {:?}", began.elapsed());
     }
 }
 
