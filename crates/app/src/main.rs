@@ -9,12 +9,9 @@ mod awake;
 mod background;
 mod bar_menu;
 mod browser_panel;
-mod cards_model;
 mod cards_panel;
 mod checks_panel;
 mod close_prompt;
-#[cfg_attr(not(windows), allow(dead_code))]
-mod console;
 mod diff_sidebar;
 mod diff_view;
 mod doc_view;
@@ -24,7 +21,6 @@ mod file_view;
 mod find_bar;
 mod first_run;
 mod frame;
-mod ghosts_model;
 mod ghosts_panel;
 mod graph_tree;
 mod graph_view;
@@ -40,7 +36,6 @@ mod phone;
 mod processes_panel;
 mod quick_open;
 mod restore_bar;
-mod result_view;
 mod retro_view;
 mod search_panel;
 mod selectable;
@@ -66,14 +61,16 @@ mod usage_line;
 mod usage_panel;
 mod waiting;
 mod webview;
-mod wide_view;
 mod window_state;
 mod writes;
 
 use gpui::{App, KeyBinding, WindowBounds};
 use gpui_platform::application;
+#[cfg(windows)]
+use kiln_app_model::console;
 use kiln_app_model::{
-    chips, diff_poll, panel_sides, status_bar_model, tickets_model, warnings_model,
+    cards_model, chips, diff_poll, ghosts_model, panel_sides, result_view, status_bar_model,
+    tickets_model, warnings_model, wide_view,
 };
 use kiln_core::Dirs;
 use kiln_core::instance::{self, Claim};
