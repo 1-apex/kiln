@@ -13,6 +13,8 @@ Windows and Linux CI run on the owner's runners and macOS on GitHub's, with two 
 
 The `test (windows-latest)` job builds the binaries for Windows smoke after its tests, from the same `target/`. Windows smoke runs even after a failed test.
 
+The runners of one self-hosted machine take turns to run tests: the `test` jobs build first, then run under one lock per machine (`.github/scripts/ci-lock.sh`), because test runs at once pass their time limits. A job that waits says so, and fails after 30 minutes. GitHub-hosted runners take no lock.
+
 Windows smoke cannot run on a self-hosted runner: a Windows service has no desktop, so GPUI starts headless and opens no window.
 
 A push or pull request that changes only `docs/`, root `*.md` files or `LICENSE` starts no `ci` run, so the last code commit's run is the one to check.
