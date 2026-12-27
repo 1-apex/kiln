@@ -71,7 +71,7 @@ pub struct CardView {
     pub expanded: bool,
     /// Buttons to show (none once resolved).
     pub options: Vec<CardOption>,
-    /// What Enter picks (see [`primary_option`]); `None` once resolved.
+    /// What Enter picks (see [`primary_option`](super::primary_option)); `None` once resolved.
     pub primary: Option<String>,
     /// The option that resolved the card.
     pub resolved: Option<String>,
@@ -168,7 +168,7 @@ pub fn sightings(card: &Card, number: impl Fn(&str) -> Option<u32>) -> Vec<Strin
 }
 
 /// Puts what was read of the draft on a proposal card, and on an open one the save buttons,
-/// which stay off until [`ProposalView::allows`] them. [`card_view`] leaves them out.
+/// which stay off until [`ProposalView::allows`] them. [`card_view`](fn@super::card_view) leaves them out.
 pub fn with_proposal(mut view: CardView, card: &Card, read: ProposalView) -> CardView {
     let Some(of_card) = view.proposal.take() else {
         return view;
@@ -186,7 +186,7 @@ pub fn with_proposal(mut view: CardView, card: &Card, read: ProposalView) -> Car
     view
 }
 
-/// What [`card_view`] knows of a proposal from the card alone.
+/// What [`card_view`](fn@super::card_view) knows of a proposal from the card alone.
 pub(super) fn proposal_of(card: &Card) -> Option<ProposalView> {
     let saved = card.meta["saved"].is_object();
     if !(card.is_open() && proposals::is_proposed(card)) && !saved {
@@ -283,7 +283,7 @@ pub enum ScriptView {
     Unavailable(String),
 }
 
-/// Offers `save` on an open Script card once its whole text is there to draw. [`card_view`]
+/// Offers `save` on an open Script card once its whole text is there to draw. [`card_view`](fn@super::card_view)
 /// leaves it out, so a place that does not show the text cannot approve it.
 pub fn with_script(
     mut view: CardView,

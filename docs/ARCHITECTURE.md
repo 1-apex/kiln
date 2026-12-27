@@ -63,7 +63,7 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 - `app-model/src/writes.rs`: `Writes::begin` gives a `Turn`, `finish` closes it, `drain` waits on quit. Every Ticket and card write goes through one; never write on the UI thread.
 - Owners: `AppView` (`app/src/app.rs`), `Sidebar` (`app/src/sidebar.rs`), `TerminalArea` (card writes, see `saving_cards`).
 - `app/src/terminal_area/cards.rs`: `open_card`, `answer_card_option`, `answer_pr_card`, `put_card_aside`, `change_todo`. `answer_card_telling`, `answer_pr_telling` and `put_card_aside_telling` report back to a caller such as the phone.
-- Card storage: `CardStore` in `core/src/cards.rs`. Card UI: `app/src/cards_panel/card.rs`, `answer.rs`, `pr.rs`, `proposal.rs`, `evidence.rs`; ordering and wording: `app-model/src/cards_model.rs`.
+- Card storage: `CardStore` in `core/src/cards.rs`. Card UI: `app/src/cards_panel/card.rs`, `answer.rs`, `pr.rs`, `proposal.rs`, `evidence.rs`; ordering and wording: `app-model/src/cards_model/{panel,view,pr,answers}.rs`.
 
 ### TerminalArea, Sessions, pasting
 
