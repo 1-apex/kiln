@@ -102,7 +102,7 @@ fn write(path: &Path, text: &str) {
 }
 
 /// Git with a fixed identity and date and no user configuration, so that hashes never change.
-fn git(repo: &Path, args: &[&str]) {
+pub(super) fn git(repo: &Path, args: &[&str]) {
     let none = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let out = Command::new("git")
         .args(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
