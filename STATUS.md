@@ -19,7 +19,7 @@ Not tried by hand: phone notifications (64.2), graph view, most screens.
 
 ## In progress
 
-- App split, on the run branch, not yet on `main`: shared-places rule and timing baseline; check script narrowed to the change, with slots, build-machine runs, CI first, Linux baselines and one full set per merge batch; model crate with six modules; `app`, `settings_view`, `terminal_area` and `phone/api` split into child files; e2e load fixes; cards panel minors. CI proof of the CI-first wait is still open. First batch: draft pull request #23. Left: the other splits and modules, the remaining load-test fixes, one CI result and the rules for `main`.
+- App split: on `main` through pull requests #23 to #48. SP-29 (higher local limit, now closing on two test timeouts) and SP-31 (counts of the run) are finishing. Counts: [CI-SPEED.md](docs/CI-SPEED.md#counts-of-the-app-split-run-m).
 
 ## Next
 

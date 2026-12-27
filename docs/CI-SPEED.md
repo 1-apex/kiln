@@ -166,7 +166,7 @@ Each sub-phase records its before and after times in this file.
   - The rust cache key only partly matched (65 crates compiled on `main` run 51708893305), as a failed job saves no cache. The compile should drop once a green `main` run saves one [E].
   - Build once and share (`cargo nextest archive`): not done. The shards already compile at the same time, so one build job in front of them adds its upload, their start and their download to the wall: about 6.6 against 5.7 for the slowest path [E]. It would cut macOS runner time from about 15 to 11 minutes a run [E].
   - A macOS screenshot failure on `main` (51708893305) came from the e2e shell keeping the spawn width of 100 columns in a 94-column terminal: its line editor overwrote six characters of the echoed launch line. The Session shell of the e2e tests now runs without a line editor.
-  - No doctest exists (run 51707724041 ran 0), so the doctest step is gone; the lint job fails on a fenced block in a doc comment. An indented block would slip past it; local full checks still run doctests.
+  - No doctest exists (run 51707724041 ran 0), so the doctest step is gone; the lint job fails on a fenced block in a doc comment. An indented block would slip past it. Local checks are narrow (app split decision 056) and the full test run is the pull request's CI, which has no doctest step, so only a local check that runs doctests for that crate would reach it.
 - **66.2** Slow and flaky tests (change 5).
   - [ ] No retries added, no test removed or weakened without the user's agreement.
   - [ ] Each listed flaky test has a named cause and fix, or stays listed.
@@ -191,6 +191,30 @@ The edit changes one constant in `cards_model`, outside its tests, on a warm bui
 | After the first batch | - | Windows 10, 16 threads | `cargo nextest run --locked -p kiln-app-model cards_model` | 2.717, 2.481, 2.471, 2.500, 2.446 | 2.481 |
 
 Halved: the median went from 11.601 s to 2.481 s (2.481 x 2 = 4.962, at most 11.601), so `ticker_model`, `terminal_header` and `writes` move too.
+
+## Counts of the app split run [M]
+
+Agent time and full runs, counted from the agents' transcripts. Before is the run of 2026-12-25. This run is from its first commit (2026-12-26 08:16 UTC) to the count (2026-12-27 04:19 UTC), while its last two sub-plans were still open. Only builder, fixer, reviewer and runner agents that name the plan are counted.
+
+| Measure | Before | This run |
+| --- | --- | --- |
+| Agents counted | 177 (96 builders, 24 fixers, 53 reviewers, 4 runners) | 45 (26 builders, 2 fixers, 12 reviewers, 5 runners) |
+| Full local runs by builders, fixers and reviewers | 113 (114 with one by a runner) | 15 (17 with two by runners) |
+| Of those 17, with `--workspace` | - | 3 |
+| Share of agent minutes in checks | 61.4% (1386.6 of 2259.0) | 65.2% (765.2 of 1174.6) |
+
+Commands, run in the folder of the script (`docs/plans/2026-12-26-app-split/findings/replay/`):
+
+- Before: `python3 -I transcript_times.py`
+- This run: `python3 -I transcript_times.py --start 2026-12-26T08:16 --end 2026-12-27T04:19 --mark app-split`
+
+How far the two compare:
+
+- **Full runs cannot be compared.** Before, a full run was the whole workspace on the build machine. This run counts `check.sh` calls with a test step and without `-p` or nextest arguments, and without `--workspace` such a call checks only what the change touches. Runs made inside an agent's own script are not counted, so 17 is a lower bound.
+- **The rule changed during the run.** Since decision 056 local checks are narrow and the full test run is in pull request CI, so the number of full local runs is no longer a goal.
+- **The share is counted the same way, with other scripts.** A check in the background counts until its finishing notice; one such call of this run took 136 minutes. The runs also differ in size and work, so the difference of 3.8 points does not show that checks got slower.
+
+macOS test names, all three shards, last `::` segment, duplicates kept: the `ci` run on `main` before the split (51906850987, `c8ccd58`) passed 2122 tests, the one after it (52046605054, `1f03819`) 2143. No name was lost; 21 were added. Both are runs of pushes to `main`, read with `gh run view <id> --log`.
 
 ## Expected result [E]
 
