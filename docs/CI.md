@@ -8,7 +8,6 @@
 | smoke (Linux) | self-hosted | GitHub-hosted |
 | smoke (Windows) | GitHub-hosted: runs the built binaries, compiles nothing | GitHub-hosted |
 | everything on macOS | GitHub-hosted | GitHub-hosted |
-| `changes`, `ci result` | self-hosted (`kiln-linux`) | GitHub-hosted |
 
 Windows and Linux CI run on the owner's runners and macOS on GitHub's, with two exceptions on GitHub's: pull requests from other people, and the Windows GUI smoke until the new machine is there.
 
@@ -18,9 +17,9 @@ The runners of one self-hosted machine take turns to run tests: the `test` jobs 
 
 Windows smoke cannot run on a self-hosted runner: a Windows service has no desktop, so GPUI starts headless and opens no window.
 
-A pull request always starts a `ci` run. If it changes only documents (`docs/`, root `*.md` files or `LICENSE`), the `changes` job says so, nothing is built and `ci result` is green. A document listed in `READ_BY_CRATES` (`.github/scripts/documents.sh`) is not treated as a document: a change to it builds and tests as code does. A push to `main` of documents only still starts nothing.
+A pull request always starts a `ci` run, and every job runs, even if it changes only documents (`docs/`, root `*.md` files or `LICENSE`). A push to `main` of documents only starts nothing.
 
-`ci result` is the one job that gives the result: green only when every needed job passed or was rightly skipped. It is red on a draft's pull request run. A run started by hand is a complete run of every job, on a draft's head too. Every `ci` job has a time limit of 60 minutes, and `ci` builds and tests with the lockfile as committed (`--locked`).
+A run started by hand is a complete run of every job, on a draft's head too. Every `ci` job has a time limit of 60 minutes, and `ci` builds and tests with the lockfile as committed (`--locked`).
 
 `ci` and `spike` run on pull requests (drafts too), on pushes to `main` and by hand. A push to a branch without a pull request starts nothing. A pull request run checks the merge with the base, so a conflicting pull request starts no run. After a stacked pull request's base changes, no run starts by itself: push to it or reopen it before merging. Screenshots are the `e2e-<os>` artifacts of the run.
 
