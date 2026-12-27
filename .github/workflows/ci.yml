@@ -18,6 +18,8 @@ concurrency:
 
 permissions:
   contents: read
+  # To look up, on main, the pull request run that tested the same tree.
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -41,14 +43,29 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     steps:
+      # On main, a tree that passed every check in its pull request is not built again on Linux and
+      # Windows: every step below is then skipped (docs/CI.md). Anything unsure runs them all.
+      - name: tested in the pull request already?
+        id: tested
+        if: github.event_name == 'push' && runner.os != 'macOS'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 15 bash -c 'gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/ci-tested.sh?ref=$GITHUB_SHA" \
+            -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/ci-tested.sh" && bash "$RUNNER_TEMP/ci-tested.sh"'
+
       # checkout's own clean deletes ignored files, target/ included, so self-hosted runners clean here instead.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.tested.outputs.skip != 'true'
         with:
           clean: ${{ runner.environment == 'github-hosted' }}
           persist-credentials: false
 
       - name: Clean the workspace but keep target/
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           git reset --hard -q
@@ -60,14 +77,14 @@ jobs:
           if [ "${size:-0}" -gt 31457280 ]; then echo "target/ is over the cap: wiping"; rm -rf target; fi
 
       - name: Skip Defender scans of build output (Windows)
-        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         shell: pwsh
         run: |
           try { Add-MpPreference -ErrorAction Stop -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", $env:RUNNER_TEMP }
           catch { Write-Host "Defender exclusion skipped: $_" }
 
       - name: Linux system dependencies (gpui and wry)
-        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -84,13 +101,14 @@ jobs:
       # The registry can point the SDK at a folder without rc.exe; the fallback lookup through
       # Visual Studio fails now and then under a service account. So name the compiler.
       - name: Windows resource compiler
-        if: runner.os == 'Windows' && runner.environment == 'self-hosted'
+        if: runner.os == 'Windows' && runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           rc=$(ls "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/rc.exe | sort -V | tail -1)
           echo "RC=$(cygpath -m "$rc")" >> "$GITHUB_ENV"
 
       - name: Toolchain from rust-toolchain.toml
+        if: steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           # A self-hosted runner may start without rustup's directory on PATH.
@@ -102,20 +120,20 @@ jobs:
           rustc --version
 
       - name: Shared compile cache
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/ci-use-sccache.sh
 
       # Hosted runners start empty, so they restore a cache (saved from main only). Self-hosted runners keep target/ between runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # CI runs no doctests (nextest skips them) because there are none. The first one fails here:
       # add `cargo test --workspace --doc` to the test job then, and drop this step.
       - name: no doctests
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           if git grep -nE '^[[:space:]]*//[/!].*```|doc *= *include_str' -- 'crates/*.rs'; then
@@ -123,19 +141,21 @@ jobs:
           fi
 
       - name: fmt
+        if: steps.tested.outputs.skip != 'true'
         run: cargo fmt --all --check
 
       - name: clippy
+        if: steps.tested.outputs.skip != 'true'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: script tests
-        if: runner.os != 'macOS'
+        if: runner.os != 'macOS' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/tests/run.sh
 
       # Builds are ephemeral: the build output goes with the job, where a shared cache makes that cheap.
       - name: Delete the build output
-        if: always() && runner.environment == 'self-hosted'
+        if: always() && runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/ci-drop-target.sh
 
@@ -163,14 +183,29 @@ jobs:
           {"os":"macos-latest","shard":3}
           ]') }}
     steps:
+      # On main, a tree that passed every check in its pull request is not built again on Linux and
+      # Windows: every step below is then skipped (docs/CI.md). Anything unsure runs them all.
+      - name: tested in the pull request already?
+        id: tested
+        if: github.event_name == 'push' && runner.os != 'macOS'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 15 bash -c 'gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/ci-tested.sh?ref=$GITHUB_SHA" \
+            -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/ci-tested.sh" && bash "$RUNNER_TEMP/ci-tested.sh"'
+
       # checkout's own clean deletes ignored files, target/ included, so self-hosted runners clean here instead.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.tested.outputs.skip != 'true'
         with:
           clean: ${{ runner.environment == 'github-hosted' }}
           persist-credentials: false
 
       - name: Clean the workspace but keep target/
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           git reset --hard -q
@@ -182,14 +217,14 @@ jobs:
           if [ "${size:-0}" -gt 31457280 ]; then echo "target/ is over the cap: wiping"; rm -rf target; fi
 
       - name: Skip Defender scans of build output (Windows)
-        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         shell: pwsh
         run: |
           try { Add-MpPreference -ErrorAction Stop -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", $env:RUNNER_TEMP }
           catch { Write-Host "Defender exclusion skipped: $_" }
 
       - name: Linux system dependencies (gpui and wry)
-        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -206,13 +241,14 @@ jobs:
       # The registry can point the SDK at a folder without rc.exe; the fallback lookup through
       # Visual Studio fails now and then under a service account. So name the compiler.
       - name: Windows resource compiler
-        if: runner.os == 'Windows' && runner.environment == 'self-hosted'
+        if: runner.os == 'Windows' && runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           rc=$(ls "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/rc.exe | sort -V | tail -1)
           echo "RC=$(cygpath -m "$rc")" >> "$GITHUB_ENV"
 
       - name: Toolchain from rust-toolchain.toml
+        if: steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           # A self-hosted runner may start without rustup's directory on PATH.
@@ -224,39 +260,40 @@ jobs:
           rustc --version
 
       - name: Shared compile cache
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/ci-use-sccache.sh
 
       # Hosted runners start empty, so they restore a cache (saved from main only). Self-hosted runners keep target/ between runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The headless e2e tests (crates/app/src/e2e.rs) render with Mesa lavapipe on Linux.
       - name: lavapipe for headless tests
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.tested.outputs.skip != 'true'
         run: echo "VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json" >> "$GITHUB_ENV"
 
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         with:
           tool: nextest@0.9.154
 
       # The first start of Chrome on a fresh hosted runner reads it all from a cold disk; next to
       # the whole suite that went past the 20 s Kiln gives a browser to open its port.
       - name: Read Chrome into the disk cache (hosted Linux)
-        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         run: timeout 60 google-chrome --headless=new --no-sandbox --user-data-dir="$RUNNER_TEMP/warm" --dump-dom about:blank
 
       # The runners of one machine take turns to test (ci-lock.sh), so they build first, side by side.
       - name: build the tests
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         run: cargo nextest run --workspace --locked --no-run
 
       # Settings, hung-test kill and no retries: .config/nextest.toml.
       - name: test
+        if: steps.tested.outputs.skip != 'true'
         env:
           # The Linux runners restrict the user namespaces the browser sandbox needs.
           KILN_CHROME_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
@@ -264,7 +301,7 @@ jobs:
 
       # To review screenshots, or to add them as baselines in crates/app/e2e/<os>/.
       - name: e2e screenshots
-        if: always()
+        if: always() && steps.tested.outputs.skip != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-${{ runner.os }}${{ matrix.shard && format('-{0}', matrix.shard) || '' }}
@@ -274,7 +311,7 @@ jobs:
           retention-days: 7
 
       - name: Delete the build output
-        if: always() && runner.environment == 'self-hosted'
+        if: always() && runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/ci-drop-target.sh
 
@@ -288,15 +325,32 @@ jobs:
       && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.login == github.repository_owner))
       ) && 'kiln-windows' || 'windows-latest' }}
+    outputs:
+      tested: ${{ steps.tested.outputs.skip }}
     steps:
+      # On main, a tree that passed every check in its pull request is not built again on Linux and
+      # Windows: every step below is then skipped (docs/CI.md). Anything unsure runs them all.
+      - name: tested in the pull request already?
+        id: tested
+        if: github.event_name == 'push' && runner.os != 'macOS'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 15 bash -c 'gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/ci-tested.sh?ref=$GITHUB_SHA" \
+            -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/ci-tested.sh" && bash "$RUNNER_TEMP/ci-tested.sh"'
+
       # checkout's own clean deletes ignored files, target/ included, so self-hosted runners clean here instead.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.tested.outputs.skip != 'true'
         with:
           clean: ${{ runner.environment == 'github-hosted' }}
           persist-credentials: false
 
       - name: Clean the workspace but keep target/
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           git reset --hard -q
@@ -308,7 +362,7 @@ jobs:
           if [ "${size:-0}" -gt 31457280 ]; then echo "target/ is over the cap: wiping"; rm -rf target; fi
 
       - name: Skip Defender scans of build output (Windows)
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         shell: pwsh
         run: |
           try { Add-MpPreference -ErrorAction Stop -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", $env:RUNNER_TEMP }
@@ -317,13 +371,14 @@ jobs:
       # The registry can point the SDK at a folder without rc.exe; the fallback lookup through
       # Visual Studio fails now and then under a service account. So name the compiler.
       - name: Windows resource compiler
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           rc=$(ls "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/rc.exe | sort -V | tail -1)
           echo "RC=$(cygpath -m "$rc")" >> "$GITHUB_ENV"
 
       - name: Toolchain from rust-toolchain.toml
+        if: steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           # A self-hosted runner may start without rustup's directory on PATH.
@@ -335,27 +390,28 @@ jobs:
           rustc --version
 
       - name: Shared compile cache
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/ci-use-sccache.sh
 
       # Hosted runners start empty, so they restore a cache (saved from main only). Self-hosted runners keep target/ between runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         with:
           tool: nextest@0.9.154
 
       - name: build the tests
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         run: cargo nextest run --workspace --locked --no-run
 
       # Settings, hung-test kill and no retries: .config/nextest.toml.
       - name: test
+        if: steps.tested.outputs.skip != 'true'
         shell: bash
         env:
           KILN_CHROME_NO_SANDBOX: ""
@@ -363,7 +419,7 @@ jobs:
 
       # To review screenshots, or to add them as baselines in crates/app/e2e/<os>/.
       - name: e2e screenshots
-        if: always()
+        if: always() && steps.tested.outputs.skip != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: e2e-${{ runner.os }}
@@ -374,7 +430,7 @@ jobs:
 
       # The scenarios call the kiln CLI and hook binaries next to the app.
       - name: smoke build
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tested.outputs.skip != 'true' }}
         shell: bash
         run: |
           rm -rf target/smoke
@@ -383,7 +439,7 @@ jobs:
           cp target/debug/{kiln-desktop.exe,kiln.exe,kiln-hook.exe,conpty.dll,OpenConsole.exe} target/smoke/
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tested.outputs.skip != 'true' }}
         with:
           name: smoke-windows
           path: target/smoke
@@ -391,7 +447,7 @@ jobs:
           if-no-files-found: error
 
       - name: Delete the build output
-        if: always() && runner.environment == 'self-hosted'
+        if: always() && runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/ci-drop-target.sh
 
@@ -410,14 +466,29 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
     steps:
+      # On main, a tree that passed every check in its pull request is not built again on Linux and
+      # Windows: every step below is then skipped (docs/CI.md). Anything unsure runs them all.
+      - name: tested in the pull request already?
+        id: tested
+        if: github.event_name == 'push' && runner.os != 'macOS'
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          timeout 15 bash -c 'gh api "repos/$GITHUB_REPOSITORY/contents/.github/scripts/ci-tested.sh?ref=$GITHUB_SHA" \
+            -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/ci-tested.sh" && bash "$RUNNER_TEMP/ci-tested.sh"'
+
       # checkout's own clean deletes ignored files, target/ included, so self-hosted runners clean here instead.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.tested.outputs.skip != 'true'
         with:
           clean: ${{ runner.environment == 'github-hosted' }}
           persist-credentials: false
 
       - name: Clean the workspace but keep target/
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           git reset --hard -q
@@ -429,7 +500,7 @@ jobs:
           if [ "${size:-0}" -gt 31457280 ]; then echo "target/ is over the cap: wiping"; rm -rf target; fi
 
       - name: Linux system dependencies (gpui and wry)
-        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -446,13 +517,14 @@ jobs:
       # The registry can point the SDK at a folder without rc.exe; the fallback lookup through
       # Visual Studio fails now and then under a service account. So name the compiler.
       - name: Windows resource compiler
-        if: runner.os == 'Windows' && runner.environment == 'self-hosted'
+        if: runner.os == 'Windows' && runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           rc=$(ls "/c/Program Files (x86)/Windows Kits/10/bin/"10.*/x64/rc.exe | sort -V | tail -1)
           echo "RC=$(cygpath -m "$rc")" >> "$GITHUB_ENV"
 
       - name: Toolchain from rust-toolchain.toml
+        if: steps.tested.outputs.skip != 'true'
         shell: bash
         run: |
           # A self-hosted runner may start without rustup's directory on PATH.
@@ -464,24 +536,25 @@ jobs:
           rustc --version
 
       - name: Shared compile cache
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/ci-use-sccache.sh
 
       # Hosted runners start empty, so they restore a cache (saved from main only). Self-hosted runners keep target/ between runs.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: runner.environment == 'github-hosted'
+        if: runner.environment == 'github-hosted' && steps.tested.outputs.skip != 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The scenarios call the kiln CLI and hook binaries, which `cargo run -p kiln-app` does not build.
       - name: build
+        if: steps.tested.outputs.skip != 'true'
         run: cargo build --workspace --locked
 
       # The smoke run opens real GPUI windows, one process per scenario, several at a time. macOS runners have a desktop
       # session; Linux uses Xvfb with Mesa lavapipe (Vulkan).
       - name: smoke (macos)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && steps.tested.outputs.skip != 'true'
         shell: bash
         env:
           KILN_CONFIG_DIR: ${{ runner.temp }}/kiln-config
@@ -489,7 +562,7 @@ jobs:
         run: cargo run --locked -p kiln-app -- --smoke
 
       - name: smoke (linux, xvfb)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && steps.tested.outputs.skip != 'true'
         env:
           RUST_LOG: info
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
@@ -498,11 +571,11 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1280x1024x24" cargo run --locked -p kiln-app -- --smoke
 
       - name: crash reports (macos, after a failure)
-        if: failure() && runner.os == 'macOS'
+        if: failure() && runner.os == 'macOS' && steps.tested.outputs.skip != 'true'
         run: python3 .github/scripts/macos-crash-reports.py
 
       - name: Delete the build output
-        if: always() && runner.environment == 'self-hosted'
+        if: always() && runner.environment == 'self-hosted' && steps.tested.outputs.skip != 'true'
         shell: bash
         run: bash .github/scripts/ci-drop-target.sh
 
@@ -511,7 +584,7 @@ jobs:
   smoke-windows:
     name: smoke (windows-latest)
     needs: test-windows
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.test-windows.outputs.tested != 'true' }}
     timeout-minutes: 60
     runs-on: windows-latest
     steps:

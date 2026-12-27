@@ -9,14 +9,14 @@ updated: 2026-12-27
 - Its "Next", "Limits" and "Approvals" are the ones in force (decisions 054 to 058).
 
 ## Current state
-- **`main`:** `b3eddc1` (#49), `main` run 52068260866 green (checked with git and gh).
+- **`main`:** `7ce40da` (#50), documents only, so it started no run; the run before it, 52068260866 on `b3eddc1` (#49), green (checked with git and gh).
 - **Ruleset for `main`:** no bypass, 11 checks, "up to date" off (checked with gh).
 - **Done:** 31 of 31 phases. SP-01 to SP-31; SP-11 closed by decision 057 and #48; SP-29 closed by decision 059; SP-22 and SP-23 load rounds 50/50 and 20/20, 12 of 12 full runs green beside them (reported).
 - **SP-29:** merged (#49), closed by the owner. One timeout's cause proven; the other "likely slow disk, not proven" (`findings/SP-29-notes.md`).
 - **SP-31:** finished by its own pull request `[31/31]`, which carries a copy of this folder.
-- **In progress:** pull request `[31/31]`.
-- **Next:** merge `[31/31]`; check `main`; clean-up list to the user.
-- **Waiting on the user:** which speed-ups to apply; a yes to the clean-up list (`HANDOFF-RUN6.md`; delete nothing without it).
+- **In progress:** nothing; `[31/31]` is merged (#50).
+- **Next:** nothing in this plan.
+- **Waiting on the user:** which further speed-ups to apply (the first, skipping tested jobs on `main`, is decision 060).
 
 ## Limits
 - Merge only by `rtk gh pr merge <number> --auto --merge` after the 11 checks (054); no `--admin`, no push to `main`; no new CI jobs (055); locally only build, lint and the tests the change touches (056); stop at 65% of the 5-hour window; no feature or fix lands besides the plan and card-minors (016).
@@ -60,3 +60,5 @@ updated: 2026-12-27
 - `core/src/gitinfo.rs:23`, `quickopen.rs:37` and `session/launch.rs:151` follow an inherited `GIT_DIR` (read only).
 - The index file lock at `core/src/index/mod.rs:221` has no time limit.
 - `core` `externals.rs:65` can read before it writes in a deferred transaction (untested inference: could give "database is locked").
+- `.github/scripts/tests/ci-tested.sh:20`: the stand-in `gh` ignores the query, so removing `&event=pull_request` from `ci-tested.sh:31` fails no test.
+- `.github/workflows/ci.yml:22`: `actions: read` is workflow-wide, though only the lookup in four jobs uses it.
