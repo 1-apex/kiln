@@ -10,6 +10,8 @@ Speed targets still open: CI wall median under 240 s (383 s, n 1 of 10); tokens 
 
 ## Done (on `main`)
 
+- App split, 31 of 31 phases: pull requests #23 to #50. SP-29 (higher local limit, left at 4) closed by the owner. Counts: [CI-SPEED.md](docs/CI-SPEED.md#counts-of-the-app-split-run-m).
+- CI on `main` skips the Linux and Windows jobs for a tree already tested in its pull request ([CI.md](docs/CI.md)).
 - Cards, bars, panels, Ghosts and speed, 47 of 47 sub-plans: PR #20 (`73fc82f`); CI on `main` passed.
 - Phases 1 to 42 and 44 to 64, all sub-phases: PR #16 (squash `f70b977`), includes phone notifications (64.2).
 - CI speed: PR #17 (`8fe95bd`) and PR #18 (`8b0b238`). Windows runners keep `target/`; macOS tests in three shards; macOS tests run only on ready PRs.
@@ -19,7 +21,7 @@ Not tried by hand: phone notifications (64.2), graph view, most screens.
 
 ## In progress
 
-- App split: on `main` through pull requests #23 to #49; SP-31 (counts and the plan copy) has its own closing pull request. SP-29 (higher local limit, left at 4): merged (#49), closed by the owner. Counts: [CI-SPEED.md](docs/CI-SPEED.md#counts-of-the-app-split-run-m).
+- Nothing.
 
 ## Next
 
