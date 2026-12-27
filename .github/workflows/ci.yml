@@ -278,12 +278,17 @@ jobs:
         if: runner.os == 'Linux' && runner.environment == 'github-hosted'
         run: timeout 60 google-chrome --headless=new --no-sandbox --user-data-dir="$RUNNER_TEMP/warm" --dump-dom about:blank
 
+      # The runners of one machine take turns to test (ci-lock.sh), so they build first, side by side.
+      - name: build the tests
+        if: runner.environment == 'self-hosted'
+        run: cargo nextest run --workspace --locked --no-run
+
       # Settings, hung-test kill and no retries: .config/nextest.toml.
       - name: test
         env:
           # The Linux runners restrict the user namespaces the browser sandbox needs.
           KILN_CHROME_NO_SANDBOX: ${{ runner.os == 'Linux' && '1' || '' }}
-        run: cargo nextest run --workspace --locked ${{ matrix.shard && format('--partition hash:{0}/3', matrix.shard) || '' }}
+        run: bash .github/scripts/ci-lock.sh cargo nextest run --workspace --locked ${{ matrix.shard && format('--partition hash:{0}/3', matrix.shard) || '' }}
 
       # To review screenshots, or to add them as baselines in crates/app/e2e/<os>/.
       - name: e2e screenshots
@@ -375,11 +380,16 @@ jobs:
         with:
           tool: nextest@0.9.154
 
+      - name: build the tests
+        if: runner.environment == 'self-hosted'
+        run: cargo nextest run --workspace --locked --no-run
+
       # Settings, hung-test kill and no retries: .config/nextest.toml.
       - name: test
+        shell: bash
         env:
           KILN_CHROME_NO_SANDBOX: ""
-        run: cargo nextest run --workspace --locked
+        run: bash .github/scripts/ci-lock.sh cargo nextest run --workspace --locked
 
       # To review screenshots, or to add them as baselines in crates/app/e2e/<os>/.
       - name: e2e screenshots
