@@ -52,6 +52,73 @@ const MOVED: &[&str] = &[
     "writes",
 ];
 
+const SPLIT_FILES: [&str; 8] = [
+    "crates/app/src/app.rs",
+    "crates/app/src/settings_view.rs",
+    "crates/app/src/terminal_area.rs",
+    "crates/app/src/cards_panel.rs",
+    "crates/app/src/ticker.rs",
+    "crates/app/src/sidebar.rs",
+    "crates/app/src/phone/api.rs",
+    "crates/app-model/src/cards_model.rs",
+];
+
+const DEFAULT_LIMIT: usize = 800;
+
+const OWN_LIMITS: &[(&str, usize)] = &[
+    ("crates/app/src/terminal_area/cards.rs", 876),
+    ("crates/app/src/terminal_area/ghosts.rs", 1044),
+    ("crates/app/src/terminal_area/launch.rs", 1082),
+];
+
+fn code_lines(source: &str) -> usize {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut count = 0;
+    let mut at = 0;
+    while at < lines.len() {
+        if let Some(length) = test_module(&lines[at..]) {
+            at += length;
+        } else {
+            count += 1;
+            at += 1;
+        }
+    }
+    count
+}
+
+fn test_module(lines: &[&str]) -> Option<usize> {
+    if lines.first()?.trim() != "#[cfg(test)]" {
+        return None;
+    }
+    let at = lines
+        .iter()
+        .position(|line| !line.trim_start().starts_with("#["))?;
+    let item = lines[at].trim_start();
+    let indent = &lines[at][..lines[at].len() - item.len()];
+    if !item.starts_with("mod ") && !(item.starts_with("pub") && item.contains(" mod ")) {
+        return None;
+    }
+    if !item.ends_with('{') {
+        return Some(at + 1);
+    }
+    let close = format!("{indent}}}");
+    let end = lines[at..].iter().position(|line| *line == close)?;
+    Some(at + end + 1)
+}
+
+fn too_long(files: &[(String, usize)], limits: &[(&str, usize)]) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|(file, count)| {
+            let limit = limits
+                .iter()
+                .find(|(own, _)| own == file)
+                .map_or(DEFAULT_LIMIT, |(_, limit)| *limit);
+            (*count > limit).then(|| format!("{file}: {count} lines, limit {limit}"))
+        })
+        .collect()
+}
+
 #[test]
 fn app_holds_none_of_the_moved_modules() {
     let mut found = Vec::new();
@@ -462,4 +529,49 @@ fn documents_read_by_crates_are_listed() {
         }
     }
     assert!(missing.is_empty(), "{}", missing.join("\n"));
+}
+
+#[test]
+fn code_lines_leaves_out_test_blocks() {
+    let block = "use a;\n\nfn one() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n}\nfn two() {}\n\nfn three() {}\n";
+    assert_eq!(block.lines().count(), 10);
+    assert_eq!(code_lines(block), 6);
+    let declared = "use a;\n\nfn one() {}\n#[cfg(test)]\nmod tests;\n\nfn two() {}\n\nfn three() {}\nfn four() {}\n";
+    assert_eq!(declared.lines().count(), 10);
+    assert_eq!(code_lines(declared), 8);
+}
+
+#[test]
+fn one_line_over_the_limit_fails() {
+    let file = |lines| vec![("a.rs".to_owned(), lines)];
+    assert!(too_long(&file(800), &[]).is_empty());
+    assert_eq!(too_long(&file(801), &[]).len(), 1);
+    let own = [("a.rs", 950)];
+    assert!(too_long(&file(950), &own).is_empty());
+    assert_eq!(too_long(&file(951), &own).len(), 1);
+}
+
+#[test]
+fn split_files_stay_small() {
+    let tracked = tracked();
+    let mut files = Vec::new();
+    for split in SPLIT_FILES {
+        let folder = format!("{}/", split.strip_suffix(".rs").unwrap());
+        let children = tracked.iter().map(String::as_str).filter(|file| {
+            let name = file.rsplit('/').next().unwrap();
+            file.starts_with(&folder)
+                && name.ends_with(".rs")
+                && name != "tests.rs"
+                && !name.ends_with("_tests.rs")
+        });
+        for file in std::iter::once(split).chain(children) {
+            files.push((file.to_owned(), code_lines(&text(file))));
+        }
+    }
+    let found = too_long(&files, OWN_LIMITS);
+    assert!(
+        found.is_empty(),
+        "a limit may only fall:\n{}",
+        found.join("\n")
+    );
 }
