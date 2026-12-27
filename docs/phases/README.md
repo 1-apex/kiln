@@ -67,7 +67,7 @@ What each needs, besides step 1:
 | 55.1 | 51.1 | 64.1 | 59.1, 63.2 |
 | 55.2 | 52.2, 62.2 | 64.2 | 64.1 |
 
-On the dev PC (16 threads) at most 4 builders run at once, and at most 4 cargo runs with 4 jobs each. Start the ones that unblock most first: 51.1, 53.1, 57.1, 48.1 in step 2; 57.2, 54.1, 55.1 in step 3; 58.1, 56.1, 52.1 in step 4.
+On the dev PC (16 threads) at most 4 builders run at once, and as many cargo runs as the slot settings allow (`KILN_PC_SLOTS` and `KILN_BUILD_SLOTS` in the local settings file), with 4 jobs each. Start the ones that unblock most first: 51.1, 53.1, 57.1, 48.1 in step 2; 57.2, 54.1, 55.1 in step 3; 58.1, 56.1, 52.1 in step 4.
 
 ## Rules for all of them
 
