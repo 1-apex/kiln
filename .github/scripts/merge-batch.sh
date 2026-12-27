@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Merges a batch of branches into the current branch, then runs the full checks once.
+# Merges a batch of branches into the current branch, then checks it once: fmt and clippy for
+# the workspace, tests for what check.sh picks for the change. The full set is the pull request's CI.
 # Usage: merge-batch.sh <branch[:title]>...
 # Run it in a clean worktree of the run branch. Each branch gets its own --no-ff commit,
 # "merge: <title>". A conflict aborts that merge and stops the batch. Never pushes.
@@ -63,12 +64,14 @@ step() {
 skipped="Windows check: not run"
 # Checks run only on a complete batch.
 if [ -z "$blocked" ]; then
-    step check bash "$(dirname "$0")/check.sh" --on build --workspace --steps fmt,clippy,test,doctest,smoke
+    step check bash "$(dirname "$0")/check.sh" --on build --workspace --steps fmt,clippy
+    step test bash "$(dirname "$0")/check.sh" --on build --steps test,doctest
     case $(uname -s) in
         MINGW* | MSYS* | CYGWIN*)
             if [ -z "$blocked" ]; then
                 skipped=
-                step windows bash "$(dirname "$0")/check.sh" --on here --workspace --steps fmt,clippy,test,doctest
+                step windows bash "$(dirname "$0")/check.sh" --on here --workspace --steps fmt,clippy
+                step windows-test bash "$(dirname "$0")/check.sh" --on here --steps test,doctest
             fi
             ;;
         *) echo "merge-batch: not on Windows: the Windows check was not run" ;;

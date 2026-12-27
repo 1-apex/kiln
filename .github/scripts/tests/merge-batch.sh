@@ -19,7 +19,10 @@ cat > "$tmp/stand/check.sh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$STAND_LOG"
 [ -z "${STAND_LINE:-}" ] || echo "$STAND_LINE"
-case "$*" in *"--on here"*) exit "${STAND_HERE_CODE:-0}" ;; esac
+case "$*" in
+    *"--on here"*) exit "${STAND_HERE_CODE:-0}" ;;
+    *test,doctest*) [ -z "${STAND_TEST_CODE:-}" ] || exit "$STAND_TEST_CODE" ;;
+esac
 exit "${STAND_CODE:-0}"
 EOF
 printf '#!/usr/bin/env bash\necho "${STAND_HOST:-Linux}"\n' > "$tmp/bin/uname"
@@ -82,18 +85,22 @@ lines() {
     echo $(($(wc -l < "$1")))
 }
 
+linux='--on build --workspace --steps fmt,clippy
+--on build --steps test,doctest'
+windows='--on here --workspace --steps fmt,clippy
+--on here --steps test,doctest'
+
 repo 1
 batch "$tmp/stand"
-result 1 "$(first), exit $code, args $(cat "$STAND_LOG")" \
-    "Result: green, exit 0, args --on build --workspace --steps fmt,clippy,test,doctest,smoke"
+result 1 "$(first), exit $code, args $(cat "$STAND_LOG")" "Result: green, exit 0, args $linux"
 
 repo 2
 STAND_LINE="FAIL doctest" STAND_CODE=1 batch "$tmp/stand"
 result 2 "$(first), line $(has 'FAIL doctest')" "Result: FAILED, line yes"
 
 repo 3
-STAND_LINE="FAIL smoke" STAND_CODE=1 batch "$tmp/stand"
-result 3 "$(first), line $(has 'FAIL smoke')" "Result: FAILED, line yes"
+STAND_TEST_CODE=1 batch "$tmp/stand"
+result "a test failure fails the batch" "$(first), line $(has 'test exit 1')" "Result: FAILED, line yes"
 
 repo 4
 batch "$tmp/real"
@@ -119,8 +126,6 @@ moved=no
 [ "$(git rev-parse HEAD)" = "$head" ] || moved=yes
 result 6 "exit $code, moved $moved, calls $(lines "$STAND_LOG")" "exit 2, moved no, calls 0"
 
-linux='--on build --workspace --steps fmt,clippy,test,doctest,smoke'
-windows='--on here --workspace --steps fmt,clippy,test,doctest'
 not_run='the Windows check was not run'
 
 repo 7
@@ -145,5 +150,5 @@ repo 10
 batch "$tmp/stand"
 result "elsewhere the Windows check is named as not run" \
     "$(first), exit $code, calls $(lines "$STAND_LOG"), said $(grep -c "$not_run" "$tmp/output")" \
-    "Result: green, exit 0, calls 1, said 1"
+    "Result: green, exit 0, calls 2, said 1"
 result "elsewhere records no Windows check" "$(noted)" "1 1"

@@ -94,3 +94,19 @@ Builds do not persist. The shared compile cache and the cargo home do: no clean-
 `gh workflow run package.yml --ref <branch>`. It runs only by hand and only for the owner, one run at a time (a newer waiting run replaces an older waiting one). The runners of one machine share a release build folder (`package-target`, beside the runner folders). Dependencies stay built there unless a job empties it (see Ephemeral builds); Kiln's own crates are rebuilt each run. A run with `publish` ticked builds from nothing. Installers are kept as run artifacts for 14 days.
 
 No Docker: it cannot build the macOS or the Windows MSVC installers, the build is already reused outside a container, and giving `kiln-ci` access to Docker would be as good as root.
+
+## Rules for `main`
+
+A GitHub ruleset holds them. Only the owner changes it.
+
+- A change reaches `main` through a pull request. It needs 0 approvals.
+- The 11 jobs of `ci.yml` are required checks:
+  - `lint (windows-latest)`, `lint (macos-latest)`, `lint (ubuntu-latest)`
+  - `test (windows-latest)`, `test (ubuntu-latest)`
+  - `test (macos-latest, 1/3)`, `test (macos-latest, 2/3)`, `test (macos-latest, 3/3)`
+  - `smoke (windows-latest)`, `smoke (macos-latest)`, `smoke (ubuntu-latest)`
+- `main` cannot be deleted or force pushed.
+- Nobody can bypass the rules, the owner included.
+- "Require branches to be up to date" is off: with it on, each merge would make every open pull request run all jobs again.
+- Pull requests merge by auto-merge (merge commit) once every required check passes.
+- When the runners are down, the owner switches the ruleset off by hand in GitHub (Settings, Rules, Rulesets), and on again afterwards. Agents never work around, change or switch off these rules.
