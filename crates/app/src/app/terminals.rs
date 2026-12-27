@@ -34,9 +34,6 @@ impl AppView {
     }
 
     /// Builds the main window's views onto `area`.
-    ///
-    /// At `self.area_sub = Some(cx.subscribe_in(&area, window, …`: A header chip's "Open ticket"
-    /// shows the sidebar (the sidebar opens the detail).
     pub(super) fn attach_terminals(
         &mut self,
         area: Entity<TerminalArea>,
@@ -61,6 +58,8 @@ impl AppView {
             area.map(|a| cx.new(|cx| SessionBar::new(a, MAIN_WINDOW, panel.clone(), window, cx)));
     }
 
+    /// At `if matches!(ev, AreaEvent::OpenTicket(_)) && …`: A header chip's "Open ticket"
+    /// shows the sidebar (the sidebar opens the detail).
     fn on_area_event(&mut self, ev: &AreaEvent, window: &mut Window, cx: &mut Context<Self>) {
         if let AreaEvent::StatusBarText(size) = *ev {
             self.area_status_text(size, window, cx);

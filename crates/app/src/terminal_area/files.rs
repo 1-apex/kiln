@@ -16,6 +16,12 @@ pub fn path_inside(path: &Path, root: &Path) -> bool {
 /// Terminal IDs at or above this number belong to document tabs, which have no terminal.
 pub(super) const DOC_TAB_BASE: u64 = 1 << 48;
 
+#[derive(Default)]
+pub(super) struct State {
+    /// Remembered Working Doc tabs not reopened because Tickets are off.
+    pub(super) held_tabs: Vec<TabSpec>,
+}
+
 impl TerminalArea {
     pub fn doc_view(&self, id: TerminalId) -> Option<&Entity<DocView>> {
         self.docs.get(&id)
@@ -61,7 +67,8 @@ impl TerminalArea {
             self.activate(id, cx);
             return Some(id);
         }
-        self.held_tabs
+        self.file_state
+            .held_tabs
             .retain(|t| t.graph.as_deref() != Some(ticket));
         let window = self.windows.focused();
         let id = self.open_tab(window, TabSpec::graph_tab(ticket), cx)?;
@@ -269,7 +276,7 @@ impl TerminalArea {
 
     /// Shows a markdown file in a doc tab of `window`, or selects the tab that already shows it.
     ///
-    /// At `self.held_tabs.retain(|t| t.doc.as_deref() != …`: Open again: from now on it is
+    /// At `self.file_state.held_tabs.retain(|t| t.doc.as_deref() != …`: Open again: from now on it is
     /// remembered as an open tab, and closing it forgets it.
     pub fn open_doc_tab(
         &mut self,
@@ -287,7 +294,9 @@ impl TerminalArea {
             self.activate(id, cx);
             return Some(id);
         }
-        self.held_tabs.retain(|t| t.doc.as_deref() != Some(path));
+        self.file_state
+            .held_tabs
+            .retain(|t| t.doc.as_deref() != Some(path));
         let spec = TabSpec::document(path, title);
         self.open_tab(window, spec, cx)
     }

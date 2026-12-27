@@ -102,7 +102,7 @@ impl AppView {
     /// At `let living = background::take_area(cx);`: The terminals that went on without a window,
     /// if Kiln had none (ADR-0016).
     ///
-    /// At `_quit:cx.on_app_quit(|this: &mut Self, _|`: Quitting waits for a write of the settings
+    /// At `_quit: cx.on_app_quit(|this: &mut Self, _|`: Quitting waits for a write of the settings
     /// still queued.
     pub fn new(dirs: Dirs, window: &mut Window, cx: &mut Context<Self>) -> Self {
         background::register(dirs.clone(), window, cx.weak_entity(), cx);

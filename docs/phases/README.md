@@ -71,7 +71,7 @@ On the dev PC (16 threads) at most 4 builders run at once, and at most 4 cargo r
 
 ## Rules for all of them
 
-- One run branch and one pull request to `main`. Each builder has its own local worktree and branch, and never pushes. Merge one at a time into the run branch, checks green after each merge. Push in batches, at the end of a step.
+- One run branch; one small pull request to `main` per merge batch, stacked where they depend on each other. Each builder has its own local worktree and branch, and never pushes. Merge one at a time into the run branch, checks green after each merge. Push in batches, at the end of a step.
 - "Files" is what the parallel steps rest on. A builder that needs another source file says so before touching it. Free for all: one-line `mod` additions, icons in `crates/app/src/assets.rs`, one-line registrations in `crates/cli/src/main.rs`, each phase's own section of the docs, `GLOSSARY.md` and `MANUAL-CHECKS.md`.
   - For the struct, `new`, `render` and dispatch functions of `crates/app/src/app.rs`, `settings_view.rs`, `terminal_area.rs`, `cards_panel.rs`, `ticker.rs`, `sidebar.rs`, `cards_model.rs` and `phone/api.rs`, each change is one self-contained call or field, plus import lines, except where order matters.
   - Two branches that both made such changes are merged by hand, and tests run after each merge.
