@@ -60,9 +60,19 @@ step() {
     [ "$code" -eq 0 ] || blocked="${blocked:+$blocked; }$name failed (log: $out/$name.log)"
 }
 
+skipped="Windows check: not run"
 # Checks run only on a complete batch.
 if [ -z "$blocked" ]; then
     step check bash "$(dirname "$0")/check.sh" --on build --workspace --steps fmt,clippy,test,doctest,smoke
+    case $(uname -s) in
+        MINGW* | MSYS* | CYGWIN*)
+            if [ -z "$blocked" ]; then
+                skipped=
+                step windows bash "$(dirname "$0")/check.sh" --on here --workspace --steps fmt,clippy,test,doctest
+            fi
+            ;;
+        *) echo "merge-batch: not on Windows: the Windows check was not run" ;;
+    esac
 fi
 
 list() {
@@ -86,6 +96,7 @@ list() {
     else
         list "${checks[@]}"
     fi
+    [ -z "$skipped" ] || echo "$skipped"
     echo "Blocked: ${blocked:-nothing}"
     for check in "${checks[@]}"; do
         case $check in
@@ -105,6 +116,7 @@ list() {
     echo
     if [ -z "$blocked" ]; then echo "## Done"; else echo "## Merged, checks not green"; fi
     list "${merged[@]}"
+    [ -z "$skipped" ] || echo "$skipped"
     echo
     echo "## Running"
     echo "- TODO"
