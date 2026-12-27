@@ -19,7 +19,7 @@ Not tried by hand: phone notifications (64.2), graph view, most screens.
 
 ## In progress
 
-- App split: on `main` through pull requests #23 to #49; SP-31 (counts and the plan copy) has its own closing pull request. SP-29 (higher local limit, left at 4): merged (#49); closing waits for the owner's answer. Counts: [CI-SPEED.md](docs/CI-SPEED.md#counts-of-the-app-split-run-m).
+- App split: on `main` through pull requests #23 to #49; SP-31 (counts and the plan copy) has its own closing pull request. SP-29 (higher local limit, left at 4): merged (#49), closed by the owner. Counts: [CI-SPEED.md](docs/CI-SPEED.md#counts-of-the-app-split-run-m).
 
 ## Next
 

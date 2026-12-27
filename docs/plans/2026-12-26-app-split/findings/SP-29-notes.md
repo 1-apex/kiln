@@ -1,4 +1,4 @@
-# SP-29 notes (merged as #49; closing waits for the owner's answer; `KILN_BUILD_SLOTS` stays at 4)
+# SP-29 notes (closed by the owner, decision 059: "likely slow disk, not proven"; the timing prints will show slow or stuck if it times out again; merged as #49; `KILN_BUILD_SLOTS` stays at 4)
 
 ## Cause and evidence (run 6, reported; decision 058: explain the two timeouts)
 - **B, `an_ended_session_is_not_named_by_a_number_given_out_again`: proven.** The e2e harness kept its workspace inside the Kiln checkout, so a Session-start snapshot ran `git add -A` over the whole checkout and wrote refs into the developer's repository. Under disk load this step took over 86 s (2 of 16 lane runs, 8 lanes at once).

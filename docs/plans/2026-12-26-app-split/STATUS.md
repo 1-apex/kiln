@@ -11,12 +11,12 @@ updated: 2026-12-27
 ## Current state
 - **`main`:** `b3eddc1` (#49), `main` run 52068260866 green (checked with git and gh).
 - **Ruleset for `main`:** no bypass, 11 checks, "up to date" off (checked with gh).
-- **Done:** 30 of 31 phases. SP-01 to SP-28, SP-30 and SP-31; SP-11 closed by decision 057 and #48; SP-22 and SP-23 load rounds 50/50 and 20/20, 12 of 12 full runs green beside them (reported).
-- **SP-29:** merged (#49); closing waits for the owner's answer. One timeout's cause proven, the other only likely slow disk (`findings/SP-29-notes.md`).
+- **Done:** 31 of 31 phases. SP-01 to SP-31; SP-11 closed by decision 057 and #48; SP-29 closed by decision 059; SP-22 and SP-23 load rounds 50/50 and 20/20, 12 of 12 full runs green beside them (reported).
+- **SP-29:** merged (#49), closed by the owner. One timeout's cause proven; the other "likely slow disk, not proven" (`findings/SP-29-notes.md`).
 - **SP-31:** finished by its own pull request `[31/31]`, which carries a copy of this folder.
 - **In progress:** pull request `[31/31]`.
 - **Next:** merge `[31/31]`; check `main`; clean-up list to the user.
-- **Waiting on the user:** whether SP-29 may close; which speed-ups to apply; a yes to the clean-up list (`HANDOFF-RUN6.md`; delete nothing without it).
+- **Waiting on the user:** which speed-ups to apply; a yes to the clean-up list (`HANDOFF-RUN6.md`; delete nothing without it).
 
 ## Limits
 - Merge only by `rtk gh pr merge <number> --auto --merge` after the 11 checks (054); no `--admin`, no push to `main`; no new CI jobs (055); locally only build, lint and the tests the change touches (056); stop at 65% of the 5-hour window; no feature or fix lands besides the plan and card-minors (016).
@@ -28,8 +28,6 @@ updated: 2026-12-27
 
 ## Minor findings
 - `e2e::scroll::a_wheel_passes_the_jump_button_and_a_press_does_not` and `e2e::closing::a_pane_names_all_and_the_question_goes_when_the_work_ends` time out under load and have no owner.
-- `terminal_area/launch.rs` (about 1081 lines) and `terminal_area/cards.rs` (about 869) are over 800 lines: SP-30 needs recorded limits for them.
-- `real.py` exits 1 only because pairs exceed 80 (SP-30 decides that), not because of unplaced names.
 - `docs/phases/README.md:76` does not say outright that the one-call changes are free for all.
 - `.github/scripts/steps.sh:49-66` prints only the FAIL line for a compile error or failed doctest.
 - `check.sh -p none` runs nothing and exits 0.

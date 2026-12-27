@@ -6,7 +6,7 @@ repo: kiln
 model: sonnet
 depends_on: [SP-07, SP-09, SP-21, SP-22, SP-23]
 risk: concurrency
-status: todo
+status: done
 ---
 Decision 058 (`decisions/058-shrink-sp-29.md`): limit stays 4; trials dropped; closes once the two timeouts are explained.
 ## Goal
