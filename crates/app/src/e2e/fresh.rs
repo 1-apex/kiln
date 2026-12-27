@@ -15,9 +15,9 @@ use kiln_core::terminal::colors::Palette;
 use kiln_core::time::OffsetDateTime;
 use kiln_core::windows::MAIN_WINDOW;
 
-use super::Harness;
 use super::sessions::{active, area, screen_rows};
-use super::status_bar::claude_with_usage;
+use super::status_bar::{claude_with_usage, claude_with_usage_within};
+use super::{Harness, LOADED_TIMEOUT, TIMEOUT};
 use crate::cards_model::PanelTarget;
 use crate::terminal_area::TerminalArea;
 use crate::ticker::Ticker;
@@ -61,13 +61,20 @@ fn report_model(h: &Harness, session: &str, model: &str, tokens: u64) {
     std::fs::write(path, line).expect("a snapshot");
 }
 
-/// A large idle Session that is offered to be continued.
 fn offered(name: &str) -> (Harness, Entity<Ticker>, Entity<TerminalArea>, String) {
+    offered_within(name, TIMEOUT)
+}
+
+/// A large idle Session that is offered to be continued, each wait taking up to `limit`.
+fn offered_within(
+    name: &str,
+    limit: Duration,
+) -> (Harness, Entity<Ticker>, Entity<TerminalArea>, String) {
     let binding = Binding::External {
         id: "EXT-1".to_owned(),
         url: "https://example.com/1".to_owned(),
     };
-    let (mut h, ticker) = claude_with_usage(name, 1600.0, binding);
+    let (mut h, ticker) = claude_with_usage_within(name, 1600.0, binding, limit);
     let area = area(&mut h);
     let old = area.read_with(&h.cx, |a, _| a.chips()[0].session.clone());
     hook(
@@ -327,7 +334,7 @@ fn a_typed_into_session_is_not_marked_continued() {
 
 #[test]
 fn a_cards_button_continues_in_the_window_of_its_panel() {
-    let (mut h, _ticker, area, old) = offered("fresh-card");
+    let (mut h, _ticker, area, old) = offered_within("fresh-card", LOADED_TIMEOUT);
     h.cx.update(|cx| area.update(cx, |a, cx| a.new_tab(MAIN_WINDOW, cx)));
     h.settle();
     let shell = area

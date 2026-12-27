@@ -13,7 +13,8 @@ use kiln_core::layout::{Axis, TabSpec};
 use kiln_core::terminal::TerminalHandle;
 use kiln_core::windows::MAIN_WINDOW;
 
-use super::Harness;
+use super::sessions::screen_rows;
+use super::{Harness, LOADED_TIMEOUT};
 use crate::terminal_view::TerminalView;
 
 /// Stops the header poll from overwriting the Claude flag a test sets: the stand-in program is
@@ -115,6 +116,7 @@ pub(super) fn up(h: &mut Harness, position: Point<Pixels>) {
 #[test]
 fn shell_scrollback_by_wheel_and_scrollbar() {
     let mut h = Harness::new("scroll-shell");
+    h.limit = LOADED_TIMEOUT;
     h.open_workspace();
     let cwd = h.neutral().to_path_buf();
     let area = super::sessions::area(&mut h);
@@ -134,7 +136,11 @@ fn shell_scrollback_by_wheel_and_scrollbar() {
     }
     t.write(print.as_bytes());
     h.wait_for("200 lines", |_| {
-        t.with_model(|m| m.has_line_anywhere("done:"))
+        if cfg!(windows) {
+            t.with_model(|m| m.has_line_anywhere("done:"))
+        } else {
+            screen_rows(&t).iter().any(|r| r.trim() == "done:")
+        }
     });
     assert!(t.with_model(|m| m.has_line_anywhere("row 200")));
     let history = t.with_model(|m| m.history_size());

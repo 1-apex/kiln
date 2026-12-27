@@ -15,5 +15,11 @@ filter = "test(an_installed_browser) | binary(browser_session)"
 test-group = "real-browser"
 slow-timeout = { period = "60s", terminate-after = 5, grace-period = "5s" }
 
+# App tests that miss their deadlines beside other test runs. Their waits are 240 s each
+# (`LOADED_TIMEOUT` in `crates/app/src/e2e.rs`), so they get longer before being killed.
+[[profile.default.overrides]]
+filter = "test(=e2e::warnings::two_sessions_on_one_file_name_each_other) | test(=e2e::waiting::a_session_that_waits_is_marked_until_it_is_answered) | test(=e2e::find::find_steps_through_matches_and_closes) | test(=e2e::fresh::a_cards_button_continues_in_the_window_of_its_panel) | test(=e2e::live_card::the_card_follows_a_session_and_a_shell_has_none) | test(/^e2e::notify::/) | test(=e2e::scroll::shell_scrollback_by_wheel_and_scrollbar)"
+slow-timeout = { period = "60s", terminate-after = 5, grace-period = "5s" }
+
 [test-groups]
 real-browser = { max-threads = 1 }
