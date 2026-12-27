@@ -1,9 +1,10 @@
 //! The side of the window each panel is on.
 
-use gpui::{Context, Div, SharedString, div, prelude::*, px};
+use gpui::{Context, Div, SharedString, Window, div, prelude::*, px};
 use gpui_component::button::Button;
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{Disableable, Selectable};
+use kiln_core::Settings;
 use kiln_core::settings::{PanelSides, Side};
 
 use crate::panel_sides::Panel;
@@ -31,26 +32,49 @@ fn side_mut(sides: &mut PanelSides, panel: Panel) -> &mut Side {
     }
 }
 
+pub(in crate::settings_view) struct State {
+    top_order: Vec<TopItem>,
+    pub(in crate::settings_view) top_hidden: Vec<String>,
+    top_reset: bool,
+    panel_sides: PanelSides,
+}
+
+impl State {
+    pub(in crate::settings_view) fn new(
+        s: &Settings,
+        _: &mut Window,
+        _: &mut Context<SettingsView>,
+    ) -> Self {
+        Self {
+            top_order: ordered(&s.top_bar.order),
+            top_hidden: in_top_order(s.top_bar.hidden.clone()),
+            top_reset: false,
+            panel_sides: s.panel_sides.clone(),
+        }
+    }
+}
+
 impl SettingsView {
     /// Puts `panel` on `side` in the page; it applies on Save.
     pub fn set_panel_side(&mut self, panel: Panel, side: Side, cx: &mut Context<Self>) {
-        *side_mut(&mut self.panel_sides, panel) = side;
+        *side_mut(&mut self.layout.panel_sides, panel) = side;
         cx.notify();
     }
 
     pub fn set_top_item(&mut self, item: TopItem, shown: bool, cx: &mut Context<Self>) {
         let name = name_of(item);
-        self.top_hidden.retain(|h| h != name);
+        self.layout.top_hidden.retain(|h| h != name);
         if !shown && item != TopItem::Settings {
-            self.top_hidden.push(name.to_string());
+            self.layout.top_hidden.push(name.to_string());
         }
-        self.top_hidden = in_top_order(std::mem::take(&mut self.top_hidden));
+        self.layout.top_hidden = in_top_order(std::mem::take(&mut self.layout.top_hidden));
         cx.notify();
     }
 
     pub fn move_top_item(&mut self, item: TopItem, by: isize, cx: &mut Context<Self>) {
-        if let Some(at) = self.top_order.iter().position(|i| *i == item) {
-            self.top_order = moved(&self.top_order, item, at.saturating_add_signed(by));
+        if let Some(at) = self.layout.top_order.iter().position(|i| *i == item) {
+            self.layout.top_order =
+                moved(&self.layout.top_order, item, at.saturating_add_signed(by));
             cx.notify();
         }
     }
@@ -69,9 +93,9 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             control: Some(Control {
                 labelled: false,
                 draw: draw_sides,
-                store: |view, s, _, _| s.panel_sides = view.panel_sides.clone(),
+                store: |view, s, _, _| s.panel_sides = view.layout.panel_sides.clone(),
                 reset: Some(|view, s, _, cx| {
-                    view.panel_sides = s.panel_sides.clone();
+                    view.layout.panel_sides = s.panel_sides.clone();
                     cx.notify();
                 }),
             }),
@@ -93,24 +117,25 @@ pub(in crate::settings_view) const SECTION: Section = Section {
                 labelled: false,
                 draw: draw_top_bar,
                 store: |view, s, _, _| {
-                    if view.top_reset {
+                    if view.layout.top_reset {
                         s.top_bar.order.clear();
                     }
-                    if ordered(&s.top_bar.order) != view.top_order {
-                        let names = saved_order(&s.top_bar.order, &view.top_order);
-                        s.top_bar.order =
-                            if view.top_order == ordered(&[]) && names.len() == TOP_ITEMS.len() {
-                                Vec::new()
-                            } else {
-                                names
-                            };
+                    if ordered(&s.top_bar.order) != view.layout.top_order {
+                        let names = saved_order(&s.top_bar.order, &view.layout.top_order);
+                        s.top_bar.order = if view.layout.top_order == ordered(&[])
+                            && names.len() == TOP_ITEMS.len()
+                        {
+                            Vec::new()
+                        } else {
+                            names
+                        };
                     }
-                    s.top_bar.hidden = view.top_hidden.clone();
+                    s.top_bar.hidden = view.layout.top_hidden.clone();
                 },
                 reset: Some(|view, s, _, cx| {
-                    view.top_reset = true;
-                    view.top_order = ordered(&s.top_bar.order);
-                    view.top_hidden = in_top_order(s.top_bar.hidden.clone());
+                    view.layout.top_reset = true;
+                    view.layout.top_order = ordered(&s.top_bar.order);
+                    view.layout.top_hidden = in_top_order(s.top_bar.hidden.clone());
                     cx.notify();
                 }),
             }),
@@ -130,13 +155,13 @@ pub(in crate::settings_view) fn in_top_order(mut hidden: Vec<String>) -> Vec<Str
 }
 
 fn draw_top_bar(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView>) -> Div {
-    let last = view.top_order.len().saturating_sub(1);
-    view.top_order.iter().enumerate().fold(
+    let last = view.layout.top_order.len().saturating_sub(1);
+    view.layout.top_order.iter().enumerate().fold(
         div().flex().flex_col().gap(space::XS),
         |list, (at, &item)| {
             let (name, label) = (name_of(item), label_of(item));
             let fixed = item == TopItem::Settings;
-            let shown = fixed || !view.top_hidden.iter().any(|h| h == name);
+            let shown = fixed || !view.layout.top_hidden.iter().any(|h| h == name);
             let step = |side: &str, text: &'static str, by: isize, off: bool| {
                 Button::new(SharedString::from(format!("top-{side}-{name}")))
                     .label(text)
@@ -172,7 +197,7 @@ fn draw_top_bar(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView>
 }
 
 fn draw_sides(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView>) -> Div {
-    let mut sides = view.panel_sides.clone();
+    let mut sides = view.layout.panel_sides.clone();
     PANELS.into_iter().fold(
         div().flex().flex_col().gap(space::XS),
         |rows, (panel, name)| {

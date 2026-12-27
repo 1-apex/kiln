@@ -4,12 +4,13 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{
-    Bounds, ClipboardItem, Context, Div, SharedString, canvas, div, fill, point, prelude::*, px,
-    size,
+    Bounds, ClipboardItem, Context, Div, SharedString, Window, canvas, div, fill, point,
+    prelude::*, px, size,
 };
 use gpui_component::ActiveTheme;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
+use kiln_core::Settings;
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::phone::push::Kind;
@@ -23,6 +24,27 @@ use crate::ui::error_text;
 const MODULE: f32 = 4.0;
 const QUIET: i32 = 4;
 
+pub(in crate::settings_view) struct State {
+    phone_on: bool,
+    phone_keep_awake: bool,
+    /// The kinds of notification switched off.
+    phone_notify_off: Vec<String>,
+}
+
+impl State {
+    pub(in crate::settings_view) fn new(
+        s: &Settings,
+        _: &mut Window,
+        _: &mut Context<SettingsView>,
+    ) -> Self {
+        Self {
+            phone_on: s.phone.on,
+            phone_keep_awake: s.phone.keep_awake,
+            phone_notify_off: s.phone.notify_off.clone(),
+        }
+    }
+}
+
 pub(in crate::settings_view) const SECTION: Section = Section {
     title: "Phone",
     rows: &[Setting {
@@ -35,14 +57,14 @@ pub(in crate::settings_view) const SECTION: Section = Section {
             labelled: true,
             draw,
             store: |view, s, _, _| {
-                s.phone.on = view.phone_on;
-                s.phone.keep_awake = view.phone_keep_awake;
-                s.phone.notify_off.clone_from(&view.phone_notify_off);
+                s.phone.on = view.phone.phone_on;
+                s.phone.keep_awake = view.phone.phone_keep_awake;
+                s.phone.notify_off.clone_from(&view.phone.phone_notify_off);
             },
             reset: Some(|view, s, _, cx| {
-                view.phone_on = s.phone.on;
-                view.phone_keep_awake = s.phone.keep_awake;
-                view.phone_notify_off.clone_from(&s.phone.notify_off);
+                view.phone.phone_on = s.phone.on;
+                view.phone.phone_keep_awake = s.phone.keep_awake;
+                view.phone.phone_notify_off.clone_from(&s.phone.notify_off);
                 cx.notify();
             }),
         }),
@@ -82,21 +104,21 @@ fn button(id: impl Into<SharedString>, label: &'static str) -> Button {
 }
 
 fn draw(view: &SettingsView, row: &Setting, cx: &mut Context<SettingsView>) -> Div {
-    let toggle = switch(row, view.phone_on, true, cx, |this, on, cx| {
-        this.phone_on = on;
+    let toggle = switch(row, view.phone.phone_on, true, cx, |this, on, cx| {
+        this.phone.phone_on = on;
         cx.notify();
     });
     let mut col = div().flex().flex_col().gap(space::SM).child(toggle);
     let status = phone::status(cx);
-    if view.phone_on {
+    if view.phone.phone_on {
         col = col.child(
             Checkbox::new("setting-phone-keep-awake")
                 .min_h(HIT_TARGET)
                 .py(space::XS)
                 .label("Keep the computer awake while something waits")
-                .checked(view.phone_keep_awake)
+                .checked(view.phone.phone_keep_awake)
                 .on_click(cx.listener(|this, on: &bool, _, cx| {
-                    this.phone_keep_awake = *on;
+                    this.phone.phone_keep_awake = *on;
                     cx.notify();
                 })),
         );
@@ -111,11 +133,11 @@ fn draw(view: &SettingsView, row: &Setting, cx: &mut Context<SettingsView>) -> D
                     .min_h(HIT_TARGET)
                     .py(space::XS)
                     .label(kind.label())
-                    .checked(!view.phone_notify_off.iter().any(|k| k == key))
+                    .checked(!view.phone.phone_notify_off.iter().any(|k| k == key))
                     .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                        this.phone_notify_off.retain(|k| k != key);
+                        this.phone.phone_notify_off.retain(|k| k != key);
                         if !*on {
-                            this.phone_notify_off.push(key.to_owned());
+                            this.phone.phone_notify_off.push(key.to_owned());
                         }
                         cx.notify();
                     })),
