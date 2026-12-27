@@ -46,11 +46,9 @@ mod smoke;
 mod sound;
 mod start_box;
 mod terminal_area;
-mod terminal_header;
 mod terminal_view;
 mod terminal_window;
 mod ticker;
-mod ticker_model;
 mod timeline_view;
 mod todo_panel;
 mod tokens;
@@ -62,7 +60,6 @@ mod usage_panel;
 mod waiting;
 mod webview;
 mod window_state;
-mod writes;
 
 use gpui::{App, KeyBinding, WindowBounds};
 use gpui_platform::application;
@@ -70,7 +67,7 @@ use gpui_platform::application;
 use kiln_app_model::console;
 use kiln_app_model::{
     cards_model, chips, diff_poll, ghosts_model, panel_sides, result_view, status_bar_model,
-    tickets_model, warnings_model, wide_view,
+    terminal_header, ticker_model, tickets_model, warnings_model, wide_view, writes,
 };
 use kiln_core::Dirs;
 use kiln_core::instance::{self, Claim};

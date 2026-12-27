@@ -34,8 +34,8 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 
 - `main`, `app`, `first_run`, `background`, `frame`, `window_state`: startup, root view `AppView`, windows.
 - `terminal_area` + `terminal_area/`: the hub. `launch`, `poll`, `cards`, `closing`, `restoring`, `windows`, `files`, `browser`, `keymap`.
-- `terminal_view`, `terminal_window`, `terminal_header`, `session_bar`, `start_box`, `restore_bar`, `find_bar`, `waiting`: around the terminals.
-- `ticker`, `ticker_model`, `checks_panel`, `processes_panel`, `usage_panel`, `usage_line`: the status bar and what grows out of it.
+- `terminal_view`, `terminal_window`, `session_bar`, `start_box`, `restore_bar`, `find_bar`, `waiting`: around the terminals.
+- `ticker`, `checks_panel`, `processes_panel`, `usage_panel`, `usage_line`: the status bar and what grows out of it.
 - `cards_panel` + `cards_panel/`, `live_card`, `retro_view`, `page_shots_view`: the card panel.
 - `sidebar`, `timeline_view`, `todo_panel`: Tickets and todo.
 - `diff_sidebar`, `diff_view`, `doc_view`, `file_view`, `image_view`, `markdown`, `webview`, `browser_panel`, `quick_open`, `search_panel`, `activity_feed`: documents, diffs, feeds.
@@ -44,12 +44,12 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 - `phone/web/`: the page a paired phone loads (HTML, CSS, JS, manifest), tested by `phone/web_tests.rs`.
 - `graph_tree`: the Tree view of Tickets in the Ghosts panel, built from `core/src/graph.rs`.
 - `notifications`, `notifier`, `sound`, `idle_alert`, `awake`, `close_prompt`: getting the user's attention, staying up.
-- `ui`, `tokens`, `motion`, `toolbar`, `assets`, `writes`: shared helpers.
+- `ui`, `tokens`, `motion`, `toolbar`, `assets`: shared helpers.
 - `e2e` + `e2e/`, `smoke/`: tests (below).
 
 ## app-model/src
 
-- `tickets_model`, `status_bar_model`, `warnings_model`, `panel_sides`, `chips`, `diff_poll`, `result_view`, `cards_model`, `ghosts_model`, `console`, `wide_view`: pure models, re-exported in `app`'s `main`.
+- `tickets_model`, `status_bar_model`, `warnings_model`, `panel_sides`, `chips`, `diff_poll`, `result_view`, `cards_model`, `ghosts_model`, `console`, `wide_view`, `ticker_model`, `terminal_header`, `writes`: pure models, re-exported in `app`'s `main`.
 
 ## cli/src and hook/src
 
@@ -60,7 +60,7 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 
 ### Writes and card actions
 
-- `app/src/writes.rs`: `Writes::begin` gives a `Turn`, `finish` closes it, `drain` waits on quit. Every Ticket and card write goes through one; never write on the UI thread.
+- `app-model/src/writes.rs`: `Writes::begin` gives a `Turn`, `finish` closes it, `drain` waits on quit. Every Ticket and card write goes through one; never write on the UI thread.
 - Owners: `AppView` (`app/src/app.rs`), `Sidebar` (`app/src/sidebar.rs`), `TerminalArea` (card writes, see `saving_cards`).
 - `app/src/terminal_area/cards.rs`: `open_card`, `answer_card_option`, `answer_pr_card`, `put_card_aside`, `change_todo`. `answer_card_telling`, `answer_pr_telling` and `put_card_aside_telling` report back to a caller such as the phone.
 - Card storage: `CardStore` in `core/src/cards.rs`. Card UI: `app/src/cards_panel/card.rs`, `answer.rs`, `pr.rs`, `proposal.rs`, `evidence.rs`; ordering and wording: `app-model/src/cards_model.rs`.
@@ -80,7 +80,7 @@ Paths are under `crates/` unless they start with `docs/` or `.`.
 
 ### Status bar and Settings
 
-- Status bar view: `Ticker` (`app/src/ticker.rs`); which chips: `app/src/ticker_model.rs`; usage text and hideable items: `app-model/src/status_bar_model.rs` (`ITEMS`, `is_shown`).
+- Status bar view: `Ticker` (`app/src/ticker.rs`); which chips: `app-model/src/ticker_model.rs`; usage text and hideable items: `app-model/src/status_bar_model.rs` (`ITEMS`, `is_shown`).
 - Settings value: `Settings` (`core/src/settings.rs`). Row: a `Setting` with a `Control` in the section file under `app/src/settings_view/sections/`; `app/src/settings_view/registry.rs` collects `SECTIONS`. Documented in `docs/FORMATS.md`.
 
 ### Usage and records

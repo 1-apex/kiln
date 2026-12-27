@@ -36,12 +36,7 @@ pub enum AreaEvent {
     BarChoice(MenuEntry),
 }
 
-/// What a Working Doc belongs to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DocTarget {
-    Ticket(String),
-    External(String),
-}
+pub use crate::terminal_header::DocTarget;
 
 /// The Working Doc owner of a Session binding (`None` for Scratch).
 pub fn doc_target(binding: &Binding) -> Option<DocTarget> {

@@ -47,6 +47,9 @@ const MOVED: &[&str] = &[
     "ghosts_model",
     "console",
     "wide_view",
+    "ticker_model",
+    "terminal_header",
+    "writes",
 ];
 
 #[test]

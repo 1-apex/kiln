@@ -14,8 +14,6 @@ use kiln_core::terminal::{TerminalHandle, TerminalId};
 use kiln_core::ticket::Ticket;
 use kiln_core::workdoc::{self, DocKind, WorkingDoc};
 
-use crate::terminal_area::DocTarget;
-
 /// The height of the line above a terminal.
 pub const PLACE_LINE: f32 = 20.0;
 /// How often the headers are read.
@@ -24,6 +22,13 @@ pub const HEADER_EVERY: Duration = Duration::from_millis(1500);
 const BRANCH_TTL: Duration = Duration::from_secs(4);
 /// Folders deeper than this have their middle left out.
 const FOLDER_NAMES: usize = 3;
+
+/// What a Working Doc belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocTarget {
+    Ticket(String),
+    External(String),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Header {

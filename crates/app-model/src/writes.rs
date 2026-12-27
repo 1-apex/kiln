@@ -87,8 +87,31 @@ impl Turn {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll, Wake, Waker};
+    use std::thread::Thread;
 
     use super::*;
+
+    struct Unpark(Thread);
+
+    impl Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    /// Runs a future to its end on this thread, parked between polls.
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let mut future = std::pin::pin!(future);
+        let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+        let mut context = Context::from_waker(&waker);
+        loop {
+            if let Poll::Ready(out) = future.as_mut().poll(&mut context) {
+                return out;
+            }
+            std::thread::park();
+        }
+    }
 
     /// At `let back = w.begin("kiln-1", …`: Back again: it is not the latest any more, so it must
     /// be written.
@@ -121,7 +144,7 @@ mod tests {
             .map(|(i, turn)| {
                 let order = order.clone();
                 std::thread::spawn(move || {
-                    gpui::block_on(turn.run(|| order.lock().unwrap().push(i)));
+                    block_on(turn.run(|| order.lock().unwrap().push(i)));
                 })
             })
             .collect();
@@ -139,7 +162,7 @@ mod tests {
                 let turn = w.begin("kiln-1", &i.to_string()).unwrap();
                 let written = written.clone();
                 std::thread::spawn(move || {
-                    gpui::block_on(turn.run(|| {
+                    block_on(turn.run(|| {
                         std::thread::sleep(Duration::from_millis(50));
                         *written.lock().unwrap() += 1;
                     }));
@@ -156,6 +179,6 @@ mod tests {
         let mut w = Writes::default();
         drop(w.begin("a", "1"));
         let next = w.begin("a", "2").unwrap();
-        assert_eq!(gpui::block_on(next.run(|| 7)), 7);
+        assert_eq!(block_on(next.run(|| 7)), 7);
     }
 }

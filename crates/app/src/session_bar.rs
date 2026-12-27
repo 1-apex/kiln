@@ -119,22 +119,7 @@ impl Numbers {
     }
 }
 
-/// What a button of the bar starts, and what a terminal is at the moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Launch {
-    /// A shell with the agent command typed into it.
-    Claude,
-    Shell,
-}
-
-impl Launch {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Claude => "Claude",
-            Self::Shell => "Shell",
-        }
-    }
-}
+pub use crate::ticker_model::Launch;
 
 /// What a terminal is right now, however it got there: Claude while Claude Code runs in it
 /// (`detected`, from its process tree) or is being typed into it, else a shell.

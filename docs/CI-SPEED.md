@@ -181,13 +181,16 @@ Gate (ADR-0030): the time from a model edit to its test result, before and after
   - [ ] Test count unchanged.
 - **67.2** Time the same edit again and apply the gate.
   - [x] Time before any move recorded (table below).
-  - [ ] Time after the first batch recorded.
+  - [x] Time after the first batch recorded.
 
 The edit changes one constant in `cards_model`, outside its tests, on a warm build. Each time is the wall clock from the start of the command to its result [M], with 4 build jobs, 4 test threads, below-normal priority and no other build or CI job on the machine. Median of five.
 
 | When | Commit | Machine | Command | Times (s) | Median (s) |
 | --- | --- | --- | --- | --- | --- |
 | Before the moves | `c8ccd58` | Windows 10, 16 threads | `cargo nextest run --locked -p kiln-app cards_model` | 11.734, 11.646, 11.601, 11.582, 11.515 | 11.601 |
+| After the first batch | - | Windows 10, 16 threads | `cargo nextest run --locked -p kiln-app-model cards_model` | 2.717, 2.481, 2.471, 2.500, 2.446 | 2.481 |
+
+Halved: the median went from 11.601 s to 2.481 s (2.481 x 2 = 4.962, at most 11.601), so `ticker_model`, `terminal_header` and `writes` move too.
 
 ## Expected result [E]
 
