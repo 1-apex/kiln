@@ -199,9 +199,9 @@ Agent time and full runs, counted from the agents' transcripts. Before is the ru
 | Measure | Before | This run |
 | --- | --- | --- |
 | Agents counted | 177 (96 builders, 24 fixers, 53 reviewers, 4 runners) | 45 (26 builders, 2 fixers, 12 reviewers, 5 runners) |
-| Full local runs by builders, fixers and reviewers | 113 (114 with one by a runner) | 15 (17 with two by runners) |
-| Of those 17, with `--workspace` | - | 3 |
-| Share of agent minutes in checks | 61.4% (1386.6 of 2259.0) | 65.2% (765.2 of 1174.6) |
+| Full local runs by builders, fixers and reviewers | 113 (114 with one by a runner) | 10 (12 with two by runners) |
+| Of this run's 12, with `--workspace` | - | 3 |
+| Share of agent minutes in checks | 61.4% (1386.6 of 2259.0) | 65.0% (765.1 of 1176.8) |
 
 Commands, run in the folder of the script (`docs/plans/2026-12-26-app-split/findings/replay/`):
 
@@ -210,9 +210,10 @@ Commands, run in the folder of the script (`docs/plans/2026-12-26-app-split/find
 
 How far the two compare:
 
-- **Full runs cannot be compared.** Before, a full run was the whole workspace on the build machine. This run counts `check.sh` calls with a test step and without `-p` or nextest arguments, and without `--workspace` such a call checks only what the change touches. Runs made inside an agent's own script are not counted, so 17 is a lower bound.
+- **Full runs cannot be compared.** Before, a full run was the whole workspace on the build machine. This run counts `check.sh` calls with a test step and without `-p` or nextest arguments, and without `--workspace` such a call checks only what the change touches. It counts tool calls, not runs: a loop counts once, a run inside an agent's own script not at all, and a command that only quotes the call can count, so 12 is neither a floor nor a ceiling.
 - **The rule changed during the run.** Since decision 056 local checks are narrow and the full test run is in pull request CI, so the number of full local runs is no longer a goal.
-- **The share is counted the same way, with other scripts.** A check in the background counts until its finishing notice; one such call of this run took 136 minutes. The runs also differ in size and work, so the difference of 3.8 points does not show that checks got slower.
+- **The share is counted the same way, with other scripts.** A check in the background counts until its finishing notice; one such call of this run took 136 minutes. The runs also differ in size and work, so the difference of 3.6 points does not show that checks got slower.
+- **A rerun can give other totals:** an agent still running at the count keeps adding to them.
 
 macOS test names, all three shards, last `::` segment, duplicates kept: the `ci` run on `main` before the split (51906850987, `c8ccd58`) passed 2122 tests, the one after it (52046605054, `1f03819`) 2143. No name was lost; 21 were added. Both are runs of pushes to `main`, read with `gh run view <id> --log`.
 
