@@ -67,7 +67,7 @@ What each needs, besides step 1:
 | 55.1 | 51.1 | 64.1 | 59.1, 63.2 |
 | 55.2 | 52.2, 62.2 | 64.2 | 64.1 |
 
-On the dev PC (16 threads) at most 4 builders run at once, and as many cargo runs as the slot settings allow (`KILN_PC_SLOTS` and `KILN_BUILD_SLOTS` in the local settings file), with 4 jobs each. Start the ones that unblock most first: 51.1, 53.1, 57.1, 48.1 in step 2; 57.2, 54.1, 55.1 in step 3; 58.1, 56.1, 52.1 in step 4.
+On the dev PC (16 threads) at most 4 builders run at once, and as many cargo runs as the slot settings allow (`KILN_PC_SLOTS` and `KILN_BUILD_SLOTS` in the local settings file), with 4 jobs each; the limit of full or parallel cargo runs stays 4 slots. Start the ones that unblock most first: 51.1, 53.1, 57.1, 48.1 in step 2; 57.2, 54.1, 55.1 in step 3; 58.1, 56.1, 52.1 in step 4.
 
 ## Rules for all of them
 
@@ -79,7 +79,7 @@ On the dev PC (16 threads) at most 4 builders run at once, and as many cargo run
 - Pull request branches do not use `[skip ci]`.
 - 44.2 adds every new settings key of this round, so no later sub-phase changes `crates/core/src/settings.rs`.
 - Agents: `builder` (Sonnet) builds, `reviewer` (Sonnet) checks, `runner` (Haiku) runs the checks and reads CI, `finder` (Haiku) searches. "(haiku)" after a sub-phase means a builder on Haiku.
-- Every sub-phase ends with fmt, and clippy and nextest for the crates it touched, green, docs updated and a local commit. The reviewer runs the targeted tests; the merger runs nextest `--workspace`, doctests, clippy `--workspace` and fmt once per merge batch. New window tests go into the sub-phase's own `crates/app/src/e2e/` file; screenshot baselines come from CI.
+- Every sub-phase ends with fmt, and clippy and nextest for the crates it touched, green, docs updated and a local commit. The reviewer runs the targeted tests; the merger runs `merge-batch.sh` once per merge batch ("Agent loop"). The full test run is in the pull request's CI. New window tests go into the sub-phase's own `crates/app/src/e2e/` file; screenshot baselines come from CI.
 - No ordinary comments in new code, only doc comments. Nothing personal in source or tests.
 - "Check first" items are done before building. If one fails, use the fallback named there; without one, stop and raise it.
 - No test calls a model, GitHub, Tailscale or the network. Fakes stand in, on `PATH` or behind a trait. Real runs are opt-in by an environment variable, or by hand in `MANUAL-CHECKS.md`.
@@ -99,12 +99,12 @@ Steps 4 and 5, and when to stop and ask, are under `continue plan` in [CLAUDE.md
 
 - Targeted checks: builder, fixer and reviewer run `bash .github/scripts/check.sh` (`-p <crate>` for a targeted rerun, `-- <nextest args>` to filter). It checks the crates the change can affect, plus the repo's shape tests. `KILN_CARGO` names a wrapper to run in place of cargo.
 - A command that may take over 150 s starts in the background and waits for its notice. No polling loops.
-- The builder gives the reviewer the check command and its result. The full set runs once per merge batch.
+- The builder gives the reviewer the check command and its result. Locally, run only build, lint and the tests the change touches. The full test run is in the pull request's CI, which must pass before the merge.
 - Builds are ephemeral (`docs/CI.md`): a green run on the build machine deletes its lane, a red one its build output, and a run older than 24 hours is swept. The shared compile cache stays.
 - Whoever merges a branch also removes its worktree and its lane on the build machine, once the merge is checked.
 - A brief carries the file list, the integration points and the tests already failing at the base commit.
 - `check.sh` starts no new build on a machine while one of Kiln's CI jobs runs there; a build already running finishes and no runner is paused. Do not run cargo outside `check.sh` to get round it.
-- The full set per merge batch is `bash .github/scripts/merge-batch.sh <branch[:title]>...`, run by the merger. It runs `check.sh --on build --workspace --steps fmt,clippy,test,doctest,smoke`, needs the Linux machine and is never green without it. On Windows, once that is green, it also runs `check.sh --on here --workspace --steps fmt,clippy,test,doctest`, and either failing fails the batch; elsewhere it says the Windows check was not run. No separate `cargo build` (nextest builds).
+- The check per merge batch is `bash .github/scripts/merge-batch.sh <branch[:title]>...`, run by the merger. It runs `check.sh --on build --workspace --steps fmt,clippy` and `check.sh --on build --steps test,doctest`, needs the Linux machine and is never green without it. The second call tests what `check.sh` picks for the change since `origin/main`. On Windows, once both are green, it runs the same two with `--on here`, and any failing fails the batch; elsewhere it says the Windows check was not run. No separate `cargo build` (nextest builds).
 - Batch independent tool calls in one turn.
 - Keep the main context small and start a fresh session per wave.
 - One final report per agent, no progress messages.

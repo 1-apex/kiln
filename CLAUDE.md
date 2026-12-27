@@ -57,7 +57,7 @@ Read `docs/ARCHITECTURE.md` (code map) before searching the code, and update it 
 ## Planning
 
 - Plans go in `docs/plans/`, decisions in the plan folder, ADRs in `docs/adr/` with the next free number.
-- One worktree and one local commit per sub-plan, merged into one run branch. Several small draft pull requests to `main`, one per merge batch, stacked where they depend on each other; only the owner merges.
+- One worktree and one local commit per sub-plan, merged into one run branch. Several small draft pull requests to `main`, one per merge batch, stacked where they depend on each other. Pull requests to `main` merge by auto-merge (merge commit) after all required checks pass; never `--admin`, never a push to `main`.
 - Sonnet builds and reviews, Haiku does small contained work, the session model plans.
 - Every brief asks for the Issues block: what blocked or slowed, CI and build ideas, what was hard to find, what was rebuilt by hand. A report without it is sent back. What is reported twice becomes work in the same plan.
 - Token rules: "Agent loop" in `docs/phases/README.md`.
@@ -78,7 +78,8 @@ Stop and ask: to pick the logo (16.2); to show screenshots after the 16.2 restyl
 ## Workflow
 
 - One sub-phase at a time: `docs/PHASES.md` N.1 / N.2.
-- Checks by role: "Agent loop" in `docs/phases/README.md`.
+- Checks by role: "Agent loop" in `docs/phases/README.md`. Locally, run only build, lint and the tests the change touches; the full test run is in the pull request's CI, which must pass before the merge.
+- Agents never work around, change or switch off the rules for `main` ("Rules for `main`" in `docs/CI.md`). Only the owner changes them.
 - Write no code comments; say why in your reply. Still allowed: doc comments, licence headers, `SAFETY:` notes, reasons on lint exceptions, and lines a tool reads (a comment that keeps a clippy lint quiet counts).
 - Conventional commits, e.g. `feat(core): ...`, `fix(app): ...`, `chore(deps): ...`.
 - `STATUS.md` is current state only: overwrite in place, keep a last-updated date, no changelog.
