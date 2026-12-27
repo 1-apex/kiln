@@ -357,7 +357,7 @@ impl CardsPanel {
         header
     }
 
-    /// At `let usage = open_ticket`: Under the header of a Ticket's cards: what its Sessions used.
+    /// At `let usage = self.render_ticket_usage(..)` in `render_cards`: Under the header of a Ticket's cards: what its Sessions used.
     pub(super) fn render_ticket_usage(
         &self,
         open_ticket: Option<&String>,
