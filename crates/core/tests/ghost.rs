@@ -161,7 +161,8 @@ fn fake_claude(bin: &Path) -> PathBuf {
          copy /b /y \"%KILN_DATA_DIR%\\agent\\ghost-settings-*.json\" \"%~dp0settings.json\" >nul 2>&1\r\n\
          copy /b /y \"%KILN_DATA_DIR%\\agent\\ghost-mcp-*.json\" \"%~dp0mcp.json\" >nul 2>&1\r\n\
          if not exist \"%~dp0child\" goto play\r\nstart /b cmd /c \"%~dp0beat.cmd\"\r\n\
-         :wait\r\nif not exist \"%~dp0beat.txt\" goto wait\r\n:play\r\n\
+         :wait\r\nif not exist \"%~dp0beat.txt\" goto wait\r\n\
+         for %%A in (\"%~dp0beat.txt\") do if %%~zA==0 goto wait\r\n:play\r\n\
          type \"%~dp0stream.jsonl\"\r\nif exist \"%~dp0hang\" ping -n 120 127.0.0.1 >nul\r\n",
     )
     .unwrap();
@@ -182,13 +183,23 @@ fn fake_claude(bin: &Path) -> PathBuf {
          if [ -f \"$d/escape\" ]; then\n\
          perl -e 'setpgrp(0,0); exec @ARGV' sh -c \"$beat\" \"$d\" >/dev/null 2>&1 &\n\
          else sh -c \"$beat\" \"$d\" &\nfi\n\
-         while [ ! -f \"$d/beat.txt\" ]; do sleep 0.1; done\n\
+         while [ ! -s \"$d/beat.txt\" ]; do sleep 0.1; done\n\
          if [ -f \"$d/escape\" ]; then sleep 3; fi\nfi\n\
          cat \"$d/stream.jsonl\"\nif [ -f \"$d/hang\" ]; then sleep 120; fi\n",
     )
     .unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     path
+}
+
+/// Waits for the first beat. The file is there, still empty, before its first line is written.
+fn wait_for_beat(beat: &Path) {
+    let since = Instant::now();
+    while fs::metadata(beat).map_or(0, |m| m.len()) == 0
+        && since.elapsed() < Duration::from_secs(30)
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn init(mode: &str) -> Value {
@@ -431,10 +442,7 @@ fn a_step_ended_with_kiln_is_stopped_without_a_card() {
     fs::write(e.bin("child"), "").unwrap();
     let beat = e.bin("beat.txt");
     let quitter = std::thread::spawn(move || {
-        let since = Instant::now();
-        while !beat.exists() && since.elapsed() < Duration::from_secs(30) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        wait_for_beat(&beat);
         kiln_core::process_trees::end_all();
     });
 
@@ -459,10 +467,7 @@ fn stop_and_the_time_limit_kill_the_process_and_its_children() {
     let flag = stop.clone();
     let beat = e.bin("beat.txt");
     let setter = std::thread::spawn(move || {
-        let since = Instant::now();
-        while !beat.exists() && since.elapsed() < Duration::from_secs(30) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        wait_for_beat(&beat);
         flag.store(true, Ordering::Relaxed);
     });
     let step = e.step(Prompt::Task("do it".into()));
