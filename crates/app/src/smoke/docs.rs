@@ -161,9 +161,14 @@ pub(super) async fn working_docs(
         .unwrap_or_else(|e| fail(&e.to_string()));
     let mut child = crate::webview::spawn_window(&html, true).unwrap_or_else(|e| fail(&e));
     let pid = child.id();
-    let waited = cx
+    // The handle comes back and is held over the check below: without it Windows may give the
+    // pid to a new process.
+    let (waited, _child) = cx
         .background_executor()
-        .spawn(async move { crate::webview::wait_ok(&mut child, Duration::from_secs(60)) })
+        .spawn(async move {
+            let waited = crate::webview::wait_ok(&mut child, Duration::from_secs(60));
+            (waited, child)
+        })
         .await;
     if let Err(e) = waited {
         fail(&format!("webview helper: {e}"));

@@ -544,9 +544,15 @@ fn a_card_built_anew_under_the_keyboard_does_not_scroll_the_page() {
     page.wait("document.querySelectorAll('#needs article').length === 3");
     fake.lock().unwrap().silent = true;
     std::thread::sleep(Duration::from_millis(300));
-    page.eval("document.querySelector('[data-key=card-c1] textarea').focus()");
-    std::thread::sleep(Duration::from_millis(600));
-    page.eval("window.was = document.activeElement; scrollBy(0, was.getBoundingClientRect().top)");
+    // The box scrolls itself a moment after it takes the keyboard, here back to the very top, so
+    // wait for that scroll itself: a busy machine runs it late.
+    page.eval(
+        "window.was = document.querySelector('[data-key=card-c1] textarea'); \
+         const into = was.scrollIntoView.bind(was); \
+         was.scrollIntoView = (how) => { into(how); window.placed = true; }; was.focus()",
+    );
+    page.wait("window.placed");
+    page.eval("scrollBy(0, was.getBoundingClientRect().top)");
     let before = page.eval("scrollY").as_f64().unwrap();
     assert!(before > 0.0);
     page.eval("state.cards[0].session = 'fedcba9876543210'; render()");
