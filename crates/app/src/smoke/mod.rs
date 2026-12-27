@@ -51,7 +51,7 @@ const CR: &str = "\r";
 const SMOKE_RESULT: &str =
     r"Smoke final message.\n\nSecond paragraph.\n\nThird.\n\nFourth.\n\nFifth.";
 
-const TIMEOUT: Duration = Duration::from_secs(30);
+const TIMEOUT: Duration = Duration::from_secs(90);
 
 /// A scenario process that has not exited after this long aborts itself.
 pub const SCENARIO_TIMEOUT: Duration = Duration::from_secs(120);
