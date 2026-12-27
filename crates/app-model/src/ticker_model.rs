@@ -6,14 +6,93 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use kiln_core::attention::SessionAttention;
+use kiln_core::attention::{SessionAttention, WaitKind};
 use kiln_core::cards::{Card, CardKind, counts};
-use kiln_core::terminal::TerminalId;
+use kiln_core::terminal::{Signal, TerminalId};
 use kiln_core::time::OffsetDateTime;
 
 use crate::cards_model::{CardFilter, PanelTarget, is_put_aside, open_counts};
 use crate::chips::Chip;
-use crate::waiting::WaitingFor;
+
+/// What a Session waits on the user for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaitingFor {
+    Permission,
+    Answer,
+    Decision,
+}
+
+impl WaitingFor {
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Permission => "needs permission",
+            Self::Answer => "has a question",
+            Self::Decision => "has a decision for you",
+        }
+    }
+}
+
+/// The status report wins over the hook events; an open Decision card counts when neither says
+/// the agent waits. `reported` is the last signal of a terminal that reports its status.
+pub fn resolve(
+    kind: Launch,
+    reported: Option<Signal>,
+    hooks: Option<&SessionAttention>,
+    cards: &[Card],
+    session: Option<&str>,
+) -> Option<WaitingFor> {
+    if kind != Launch::Claude {
+        return None;
+    }
+    let live = match reported {
+        Some(Signal::NeedsPermission) => Some(WaitingFor::Permission),
+        Some(Signal::NeedsInput) => Some(WaitingFor::Answer),
+        Some(_) => None,
+        None => hooks.and_then(from_hooks),
+    };
+    live.or_else(|| {
+        let session = session?;
+        cards
+            .iter()
+            .any(|c| {
+                c.kind == CardKind::Decision
+                    && c.is_open()
+                    && !c.put_aside
+                    && c.session.as_ref().is_some_and(|s| s.to_string() == session)
+            })
+            .then_some(WaitingFor::Decision)
+    })
+}
+
+/// At `WaitKind::Input => a`: The reminder that a turn ended is no activity, so it is newer than
+/// the last one.
+fn from_hooks(a: &SessionAttention) -> Option<WaitingFor> {
+    let w = a.waiting.as_ref()?;
+    match w.kind {
+        WaitKind::Permission => Some(WaitingFor::Permission),
+        WaitKind::Input => a
+            .last_activity
+            .is_some_and(|at| at >= w.since)
+            .then_some(WaitingFor::Answer),
+    }
+}
+
+/// What a button of the bar starts, and what a terminal is at the moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Launch {
+    /// A shell with the agent command typed into it.
+    Claude,
+    Shell,
+}
+
+impl Launch {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Shell => "Shell",
+        }
+    }
+}
 
 /// Chip IDs (element IDs, pulse keys and where the panel grows from).
 pub const NEEDS: &str = "needs";
@@ -63,7 +142,7 @@ pub struct TickerInput<'a> {
     pub chips: &'a [Chip],
     pub attention: &'a HashMap<String, SessionAttention>,
     /// What each waiting Session waits for, by Session ID: the rule of the Session bar
-    /// ([`crate::waiting`]).
+    /// (`waiting`).
     pub waiting: &'a HashMap<String, WaitingFor>,
     pub cards: &'a [Card],
     /// Settings has Tickets on.
@@ -364,7 +443,6 @@ impl Arrivals {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::session_bar::Launch;
     use kiln_core::attention::{AttentionTracker, WaitKind, Waiting};
     use kiln_core::cards::Resolution;
     use kiln_core::events::parse_line;
@@ -421,7 +499,7 @@ mod tests {
         chips
             .iter()
             .filter_map(|c| {
-                let what = crate::waiting::resolve(
+                let what = resolve(
                     Launch::Claude,
                     None,
                     attention.get(&c.session),

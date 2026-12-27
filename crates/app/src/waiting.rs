@@ -3,31 +3,14 @@
 //! covers it.
 
 use gpui::{Div, div, prelude::*, px, relative};
-use kiln_core::attention::{SessionAttention, WaitKind};
-use kiln_core::cards::{Card, CardKind};
-use kiln_core::terminal::{AgentPhase, Signal, TerminalId};
+use kiln_core::terminal::{AgentPhase, TerminalId};
 
 use crate::session_bar::Launch;
 use crate::terminal_area::TerminalArea;
+use crate::ticker_model::resolve;
 use crate::tokens::{self, radius, space, text};
 
-/// What a Session waits on the user for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WaitingFor {
-    Permission,
-    Answer,
-    Decision,
-}
-
-impl WaitingFor {
-    pub fn words(self) -> &'static str {
-        match self {
-            Self::Permission => "needs permission",
-            Self::Answer => "has a question",
-            Self::Decision => "has a decision for you",
-        }
-    }
-}
+pub use crate::ticker_model::WaitingFor;
 
 /// What [`resolve`] takes a terminal for. A live one with a Session and no typed agent runs that
 /// agent itself (started directly, or a wrapper not named `claude`), whatever `shown` says.
@@ -36,51 +19,6 @@ fn waiting_kind(shown: Launch, session: bool, alive: bool, phase: AgentPhase) ->
         Launch::Claude
     } else {
         shown
-    }
-}
-
-/// The status report wins over the hook events; an open Decision card counts when neither says
-/// the agent waits. `reported` is the last signal of a terminal that reports its status.
-pub(crate) fn resolve(
-    kind: Launch,
-    reported: Option<Signal>,
-    hooks: Option<&SessionAttention>,
-    cards: &[Card],
-    session: Option<&str>,
-) -> Option<WaitingFor> {
-    if kind != Launch::Claude {
-        return None;
-    }
-    let live = match reported {
-        Some(Signal::NeedsPermission) => Some(WaitingFor::Permission),
-        Some(Signal::NeedsInput) => Some(WaitingFor::Answer),
-        Some(_) => None,
-        None => hooks.and_then(from_hooks),
-    };
-    live.or_else(|| {
-        let session = session?;
-        cards
-            .iter()
-            .any(|c| {
-                c.kind == CardKind::Decision
-                    && c.is_open()
-                    && !c.put_aside
-                    && c.session.as_ref().is_some_and(|s| s.to_string() == session)
-            })
-            .then_some(WaitingFor::Decision)
-    })
-}
-
-/// At `WaitKind::Input => a`: The reminder that a turn ended is no activity, so it is newer than
-/// the last one.
-fn from_hooks(a: &SessionAttention) -> Option<WaitingFor> {
-    let w = a.waiting.as_ref()?;
-    match w.kind {
-        WaitKind::Permission => Some(WaitingFor::Permission),
-        WaitKind::Input => a
-            .last_activity
-            .is_some_and(|at| at >= w.since)
-            .then_some(WaitingFor::Answer),
     }
 }
 
@@ -136,8 +74,10 @@ pub fn pane_mark(waiting: WaitingFor, dark: bool, top: f32, beside: f32) -> Div 
 
 #[cfg(test)]
 mod tests {
-    use kiln_core::attention::Waiting;
+    use kiln_core::attention::{SessionAttention, WaitKind, Waiting};
+    use kiln_core::cards::{Card, CardKind};
     use kiln_core::session::SessionId;
+    use kiln_core::terminal::Signal;
     use kiln_core::time::{Duration, OffsetDateTime};
 
     use super::*;
