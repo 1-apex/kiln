@@ -194,28 +194,28 @@ Halved: the median went from 11.601 s to 2.481 s (2.481 x 2 = 4.962, at most 11.
 
 ## Counts of the app split run [M]
 
-Agent time and full runs, counted from the agents' transcripts. Before is the run of 2026-12-25. This run is from its first commit (2026-12-26 08:16 UTC) to the count (2026-12-27 04:19 UTC), while its last two sub-plans were still open. Only builder, fixer, reviewer and runner agents that name the plan are counted.
+Agent time and full runs, counted from the agents' transcripts. Before is the run of 2026-12-25. This run is from its first commit (2026-12-26 08:16 UTC) to the count (2026-12-27 06:29 UTC), after #49 was merged and while the closing pull request was not yet open. Only builder, fixer, reviewer and runner agents that name the plan are counted.
 
 | Measure | Before | This run |
 | --- | --- | --- |
-| Agents counted | 177 (96 builders, 24 fixers, 53 reviewers, 4 runners) | 45 (26 builders, 2 fixers, 12 reviewers, 5 runners) |
+| Agents counted | 177 (96 builders, 24 fixers, 53 reviewers, 4 runners) | 53 (30 builders, 2 fixers, 15 reviewers, 6 runners) |
 | Full local runs by builders, fixers and reviewers | 113 (114 with one by a runner) | 10 (12 with two by runners) |
 | Of this run's 12, with `--workspace` | - | 3 |
-| Share of agent minutes in checks | 61.4% (1386.6 of 2259.0) | 65.0% (765.1 of 1176.8) |
+| Share of agent minutes in checks | 61.4% (1386.6 of 2259.0) | 62.6% (787.4 of 1257.0) |
 
 Commands, run in the folder of the script (`docs/plans/2026-12-26-app-split/findings/replay/`):
 
 - Before: `python3 -I transcript_times.py`
-- This run: `python3 -I transcript_times.py --start 2026-12-26T08:16 --end 2026-12-27T04:19 --mark app-split`
+- This run: `python3 -I transcript_times.py --start 2026-12-26T08:16 --end 2026-12-27T06:29 --mark app-split`
 
 How far the two compare:
 
 - **Full runs cannot be compared.** Before, a full run was the whole workspace on the build machine. This run counts `check.sh` calls with a test step and without `-p` or nextest arguments, and without `--workspace` such a call checks only what the change touches. It counts tool calls, not runs: a loop counts once, a run inside an agent's own script not at all, and a command that only quotes the call can count, so 12 is neither a floor nor a ceiling.
 - **The rule changed during the run.** Since decision 056 local checks are narrow and the full test run is in pull request CI, so the number of full local runs is no longer a goal.
-- **The share is counted the same way, with other scripts.** A check in the background counts until its finishing notice; one such call of this run took 136 minutes. The runs also differ in size and work, so the difference of 3.6 points does not show that checks got slower.
+- **The share is counted the same way, with other scripts.** A check in the background counts until its finishing notice; one such call of this run took 136 minutes. The runs also differ in size and work, so the difference of 1.2 points does not show that checks got slower.
 - **A rerun can give other totals:** an agent still running at the count keeps adding to them.
 
-macOS test names, all three shards, last `::` segment, duplicates kept: the `ci` run on `main` before the split (51906850987, `c8ccd58`) passed 2122 tests, the one after it (52046605054, `1f03819`) 2143. No name was lost; 21 were added. Both are runs of pushes to `main`, read with `gh run view <id> --log`.
+macOS test names, all three shards, last `::` segment, duplicates kept: the `ci` run on `main` before the split (51906850987, `c8ccd58`) passed 2122 tests, the one after the split's last merged change (52068260866, `b3eddc1`, #49) 2144. No name was lost; 22 were added. Both are runs of pushes to `main`, read with `gh run view <id> --log`.
 
 ## Expected result [E]
 

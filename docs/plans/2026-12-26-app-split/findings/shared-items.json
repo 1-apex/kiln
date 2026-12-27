@@ -1,0 +1,1155 @@
+{
+"crates/app/src/accounts_model.rs": {
+"22": [
+"pub fn email(&self) -> Option<&str> {",
+"pub fn line(&self) -> String {"
+]
+},
+"crates/app/src/app.rs": {
+"19": [
+"",
+"fn ensure_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl"
+],
+"20": [
+"pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {"
+],
+"23": [
+"",
+"fn accounts_changed(",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"pub fn new(dirs: Dirs, window: &mut Window, cx: &mut Context<Self>) -> Self {",
+"pub fn set_panel_sides(",
+"pub struct AppView {"
+],
+"25": [
+"fn attach_terminals(",
+"fn ensure_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {",
+"fn settings_saved(&mut self, saved: Settings, window: &mut Window, cx: &mut Cont",
+"pub(crate) fn change_settings("
+],
+"26": [
+"",
+"fn accounts_changed(",
+"fn attach_terminals(",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"pub fn new(dirs: Dirs, window: &mut Window, cx: &mut Context<Self>) -> Self {",
+"pub struct AppView {",
+"pub(crate) fn choose_bar_entry("
+],
+"28": [
+"",
+"fn a_divider_stretches_past_its_limits_and_keeps_the_limit() {",
+"fn attach_terminals(",
+"fn bump(&mut self, panel: Panel, cx: &mut Context<Self>) {",
+"fn close_settings(&mut self, cx: &mut Context<Self>) {",
+"fn column(",
+"fn columns(&self) -> Columns {",
+"fn drag_sidebar(&mut self, ev: &MouseMoveEvent, window: &Window, cx: &mut Contex",
+"fn end_sidebar_drag(&mut self, cx: &mut Context<Self>) {",
+"fn ensure_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {",
+"fn focus_sidebar(&mut self, target: FocusTarget, cx: &mut Context<Self>) {",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"pub fn columns_for_test(&self) -> Columns {",
+"pub fn new(dirs: Dirs, window: &mut Window, cx: &mut Context<Self>) -> Self {",
+"pub fn set_diff_panel_collapsed(&mut self, collapsed: bool, cx: &mut Context<Sel",
+"pub fn set_ghosts_open(&mut self, open: bool, window: &mut Window, cx: &mut Cont",
+"pub fn set_sidebar_collapsed(&mut self, collapsed: bool, cx: &mut Context<Self>)",
+"pub fn set_todo_open(&mut self, open: bool, window: &mut Window, cx: &mut Contex",
+"pub fn sidebar_collapsed(&self) -> bool {",
+"pub struct AppView {",
+"pub(crate) fn shown(&self, panel: Panel) -> bool {"
+],
+"36": [
+"fn ensure_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {"
+]
+},
+"crates/app/src/assets.rs": {
+"24": [
+"macro_rules! icon {"
+],
+"30": [
+"fn every_icon_kiln_draws_is_embedded() {",
+"macro_rules! icon {"
+],
+"43": [
+"macro_rules! icon {"
+]
+},
+"crates/app/src/background.rs": {
+"33": [
+"fn end_kiln(cx: &mut App) {"
+],
+"4": [
+"",
+"pub fn close_main(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>)",
+"pub fn init(cx: &mut App) {",
+"pub fn quit(cx: &mut App) {",
+"pub fn quit_now(cx: &mut App) {",
+"pub(crate) fn check_background(&mut self, cx: &mut gpui::Context<Self>) {",
+"struct Background {"
+]
+},
+"crates/app/src/bar_menu.rs": {
+"26": [
+"",
+"fn what_needs_the_user_and_the_card_button_cannot_be_hidden() {",
+"impl BarMenu {",
+"impl Render for BarMenu {",
+"mod tests {",
+"pub enum Toggle {",
+"pub fn apply(_entry: &MenuEntry, _settings: &mut Settings) {}",
+"pub fn entries(_item: Option<BarItem>, _top: bool, _settings: &Settings) -> Vec<",
+"pub fn item(&self) -> Option<Option<BarItem>> {"
+]
+},
+"crates/app/src/cards_model.rs": {
+"19": [
+"fn admits(self, kind: CardKind) -> bool {",
+"pub enum PanelTarget {"
+],
+"40": [
+"",
+"fn the_ticket_filter_applies_only_while_a_ticket_is_open() {",
+"pub fn open_counts(cards: &[Card]) -> (usize, usize) {"
+],
+"41": [
+"",
+"fn a_replaced_card_is_followed_to_the_one_that_took_its_place() {",
+"fn answer_said(card: &Card) -> Option<String> {"
+],
+"42": [
+"",
+"fn card(kind: CardKind, id: &str, secs: i64, ticket: Option<&str>) -> Card {",
+"impl PanelState {",
+"pub fn card_view(card: &Card, expanded: bool, now: OffsetDateTime) -> CardView {",
+"pub struct CardView {",
+"pub struct PanelState {"
+],
+"43": [
+"pub fn card_view(card: &Card, expanded: bool, now: OffsetDateTime) -> CardView {",
+"pub struct CardView {"
+],
+"45": [
+"fn sending_takes_the_chosen_row_or_the_typed_answer() {",
+"fn the_header_names_the_session_and_ticket_and_the_age_stands_apart() {",
+"pub fn answer_for(",
+"pub fn card_view(card: &Card, expanded: bool, now: OffsetDateTime) -> CardView {",
+"pub fn effective_choice(_rows: &[OptionRow], _stored: Option<&str>) -> Option<St",
+"pub fn outgoing(",
+"pub fn relative_time(created: OffsetDateTime, now: OffsetDateTime) -> String {",
+"pub fn tag(&self) -> Option<&'static str> {",
+"pub fn who_line(card: &Card, number: Option<u32>) -> String {",
+"pub struct CardView {",
+"pub struct OptionRow {"
+]
+},
+"crates/app/src/cards_panel.rs": {
+"19": [
+"",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"fn render_tabs(&self, sessions: bool, cx: &mut Context<Self>) -> AnyElement {",
+"fn switch(&mut self, target: PanelTarget, cx: &mut Context<Self>) {",
+"pub fn new(area: Entity<TerminalArea>, window: WindowId, cx: &mut Context<Self>)",
+"pub fn toggle(",
+"pub struct CardsPanel {"
+],
+"24": [
+"fn close(&mut self, cx: &mut Context<Self>) {",
+"pub fn pressed_at(&self) -> Option<Point<Pixels>> {",
+"pub fn show("
+],
+"42": [
+"",
+"fn view_of(",
+"pub enum CardCmd {",
+"pub fn handle(&mut self, cmd: CardCmd, cx: &mut Context<Self>) {"
+],
+"43": [
+"",
+"fn drop_hidden_wide(&mut self, cx: &App) {",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"fn render_cards(",
+"fn switch(&mut self, target: PanelTarget, cx: &mut Context<Self>) {",
+"fn view_of(",
+"impl gpui::Global for UserConfig {}",
+"pub enum CardCmd {",
+"pub fn bind_keys(cx: &mut App) {",
+"pub fn handle(&mut self, cmd: CardCmd, cx: &mut Context<Self>) {",
+"pub fn new(area: Entity<TerminalArea>, window: WindowId, cx: &mut Context<Self>)",
+"pub fn settle_width(&mut self, window: &mut Window, cx: &mut Context<Self>) -> f",
+"pub struct CardsPanel {",
+"pub(crate) fn look(&self) -> &Look {",
+"pub(crate) fn on_card(&mut self, cmd: CardCmd, window: &mut Window, cx: &mut Con",
+"pub(crate) fn scrolling(children: Vec<AnyElement>) -> impl IntoElement {"
+],
+"44": [
+"",
+"fn copy_text(&mut self, id: &str, cx: &mut Context<Self>) {",
+"pub enum CardCmd {",
+"pub fn handle(&mut self, cmd: CardCmd, cx: &mut Context<Self>) {",
+"pub fn new(area: Entity<TerminalArea>, window: WindowId, cx: &mut Context<Self>)",
+"pub struct CardsPanel {"
+],
+"45": [
+"",
+"fn answer_of(&self, cmd: &CardCmd, cx: &App) -> Option<(String, String, Option<S",
+"fn drop_hidden_look(&mut self, cx: &App) {",
+"fn note_for(",
+"fn view_of("
+]
+},
+"crates/app/src/cards_panel/answer.rs": {
+"42": [
+"",
+"pub(super) fn render_answer<V: 'static>("
+],
+"45": [
+"pub(super) fn render_answer<V: 'static>(",
+"pub(super) fn show_session<V: 'static>("
+]
+},
+"crates/app/src/cards_panel/card.rs": {
+"42": [
+"",
+"pub fn render_card<V: 'static>("
+],
+"45": [
+"",
+"fn render_row(",
+"pub fn render_card<V: 'static>(",
+"pub(crate) fn markdown(text_md: &str, id: &str, theme: &Theme) -> gpui::Div {"
+]
+},
+"crates/app/src/cards_panel/copy.rs": {
+"42": [
+"",
+"fn part_lines(view: &CardView, r: &ResultView) -> Vec<String> {",
+"fn view(c: &Card) -> CardView {",
+"mod tests {",
+"pub(super) fn card_text(view: &CardView) -> String {"
+],
+"45": [
+"fn head(view: &CardView) -> String {"
+]
+},
+"crates/app/src/cards_panel/result.rs": {
+"42": [
+"",
+"fn part_body(n: usize, part: &PartRow, theme: &Theme) -> Stateful<Div> {",
+"fn part_row<V: 'static>(",
+"pub(super) fn render_result<V: 'static>("
+],
+"43": [
+"",
+"fn fact(id: &'static str, n: usize, line: String, theme: &Theme) -> Div {",
+"fn part_body(n: usize, part: &PartRow, theme: &Theme) -> Stateful<Div> {",
+"fn part_row<V: 'static>(",
+"fn pictures(pictures: &[Picture], theme: &Theme) -> Vec<Div> {",
+"pub(super) fn render_result<V: 'static>("
+],
+"44": [
+"fn buttons<V: 'static>(",
+"pub(super) fn render_result<V: 'static>("
+]
+},
+"crates/app/src/cards_panel/viewer.rs": {
+"43": [
+"",
+"fn compared(",
+"pub fn render_viewer("
+]
+},
+"crates/app/src/close_prompt.rs": {
+"4": [
+"",
+"fn close_now(&mut self, target: Target, cx: &mut Context<Self>) {",
+"pub fn banner("
+]
+},
+"crates/app/src/diff_sidebar.rs": {
+"28": [
+"",
+"pub fn repos(&self) -> &[RepoView] {"
+],
+"29": [
+"",
+"fn rebuild(&mut self, cx: &mut Context<Self>) {",
+"fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement",
+"fn render_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {",
+"fn rows_list_the_selector_commits_and_files_and_cap_a_large_patch() {",
+"fn wrap_cuts_a_line_into_whole_rows() {",
+"fn wrap_ranges(_text: &str, _columns: usize) -> Vec<Range<usize>> {",
+"impl Render for DiffSidebar {",
+"pub enum Row {",
+"pub fn advance(&self) -> f32 {",
+"pub fn build_rows(",
+"pub fn focus_handle(&self) -> &gpui::FocusHandle {",
+"pub fn new(",
+"pub fn open_tab(&mut self, root: &Path, path: &str, cx: &mut Context<Self>) -> b",
+"pub fn rows_of(&self, root: &Path, path: &str) -> usize {",
+"pub fn toggle_file(&mut self, root: &Path, path: &str, cx: &mut Context<Self>) {",
+"pub struct DiffSidebar {"
+]
+},
+"crates/app/src/diff_view.rs": {
+"29": [
+"",
+"fn holds(&self, side: Option<Side>, ix: usize) -> bool {",
+"fn render_row(&self, ix: usize, loaded: &Loaded, cx: &mut Context<Self>) -> AnyE",
+"fn shown_text(line: &patch::PatchLine) -> String {",
+"pub enum ViewState {",
+"pub(crate) fn patch_row("
+]
+},
+"crates/app/src/ghosts_model.rs": {
+"2": [
+"",
+"fn run_row(facts: &Facts, f: &RunFacts, running: usize) -> Option<Row> {",
+"fn short(commit: &str) -> String {",
+"pub fn rows(facts: &Facts) -> Vec<Row> {"
+]
+},
+"crates/app/src/ghosts_panel.rs": {
+"28": [
+""
+],
+"36": [
+"",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"pub enum GhostsEvent {",
+"pub fn new(area: Entity<TerminalArea>, cx: &mut Context<Self>) -> Self {",
+"pub struct GhostsPanel {"
+],
+"4": [
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl"
+]
+},
+"crates/app/src/graph_tree.rs": {
+"11": [
+"",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"pub(crate) fn details("
+],
+"12": [
+"",
+"fn folding_hides_a_branch_and_a_finished_one_starts_folded() {",
+"fn line(",
+"fn path(self) -> SharedString {",
+"fn read_on(&mut self, cx: &mut Context<Self>) {",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"fn shown(",
+"mod tests {",
+"pub fn fold(&mut self, ticket: &TicketId, cx: &mut Context<Self>) {",
+"pub fn new(area: Entity<TerminalArea>, cx: &mut Context<Self>) -> Self {",
+"pub struct GraphTree {",
+"pub(crate) fn card_pulls(area: &TerminalArea) -> Vec<(Pull, PrFacts, String)> {",
+"pub(crate) fn details(",
+"pub(crate) fn graph(&self, area: &TerminalArea, cards: &[(Pull, PrFacts, String)",
+"pub(crate) fn lines(&self, cx: &gpui::App) -> Vec<String> {",
+"pub(crate) fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {"
+]
+},
+"crates/app/src/graph_view.rs": {
+"11": [
+"",
+"fn details(&self, node: &Node, z: f32, cx: &mut Context<Self>) -> gpui::Div {",
+"fn focused(&self, window: &Window) -> Option<usize> {",
+"fn handled(&mut self, cx: &mut Context<Self>, run: impl FnOnce(&mut Self, &mut C",
+"fn key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>",
+"fn node_box(",
+"fn paint_lines(",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"pub fn new(ticket: TicketId, area: Entity<TerminalArea>, cx: &mut Context<Self>)",
+"pub fn toggle(&mut self, ticket: &TicketId, cx: &mut Context<Self>) {",
+"pub struct GraphView {",
+"pub(crate) fn focused_box(&self, window: &Window) -> Option<String> {",
+"pub(crate) fn reading_order(&self, cx: &App) -> Vec<String> {",
+"pub(crate) fn spot(&self, ticket: &TicketId) -> Option<(f32, f32, f32)> {"
+]
+},
+"crates/app/src/image_view.rs": {
+"43": [
+"fn poll(cx: &mut App) {"
+]
+},
+"crates/app/src/live_card.rs": {
+"24": [
+"",
+"fn fresh_line(&self, session: &str, cx: &App) -> Option<Div> {",
+"pub(crate) fn fresh_suggestion("
+],
+"25": [
+"",
+"fn fresh_line(&self, session: &str, cx: &App) -> Option<Div> {",
+"fn open_card_view(",
+"pub(crate) fn fresh_suggestion("
+]
+},
+"crates/app/src/main.rs": {
+"19": [
+""
+],
+"23": [
+""
+],
+"26": [
+""
+],
+"42": [
+""
+],
+"43": [
+""
+]
+},
+"crates/app/src/motion.rs": {
+"23": [
+"",
+"pub fn pulse(id: &'static str, count: u64, color: Hsla) -> Option<impl IntoEleme",
+"pub fn working_dot(color: Hsla, moving: bool) -> AnyElement {"
+]
+},
+"crates/app/src/notifications.rs": {
+"20": [
+"",
+"pub fn check_limit(&mut self, cx: &mut Context<Self>) {"
+]
+},
+"crates/app/src/panel_sides.rs": {
+"27": [
+"",
+"fn the_saved_order_wins_and_unknown_names_are_dropped() {",
+"pub fn dragged_width(side: Side, x: f32, window: f32, outer: f32) -> f32 {"
+],
+"28": [
+"",
+"fn a_drag_keeps_the_pair_or_stops_at_the_limit() {",
+"fn a_handle_drags_from_either_edge_up_to_the_terminals_room() {",
+"fn a_lone_panel_narrows_and_is_never_left_out() {",
+"fn every_combination_of_sides_gives_each_open_panel_once_in_order() {",
+"fn names(columns: &[Column]) -> Vec<Panel> {",
+"fn the_default_sides_keep_the_window_as_it_was() {",
+"fn the_oldest_panel_on_the_newest_ones_side_makes_room_and_comes_back() {",
+"fn the_other_side_gives_way_when_the_newest_ones_side_has_no_other() {",
+"pub fn all(&self) -> impl Iterator<Item = &Column> {",
+"pub fn arrange(",
+"pub fn closed(open: &[(Panel, Share)], gone: Panel) -> Vec<(Panel, Share)> {",
+"pub fn divider(self) -> f32 {",
+"pub fn dragged(",
+"pub fn dragged_width(side: Side, x: f32, window: f32, outer: f32) -> f32 {",
+"pub fn even(open: &[(Panel, Share)], limit: f32) -> Vec<(Panel, Share)> {",
+"pub fn fits(window: f32, bar: f32, open: usize) -> usize {",
+"pub fn limit(window: f32, bar: f32, panels: usize) -> f32 {",
+"pub fn opened(open: &[(Panel, Share)], new: Panel, saved: f32, limit: f32) -> Ve",
+"pub fn widest(&self, panel: Panel, window: f32) -> f32 {",
+"pub struct Share {"
+]
+},
+"crates/app/src/phone/api.rs": {
+"3": [
+"",
+"fn start_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply>",
+"fn stop_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply> {",
+"pub fn sections(view: &PhoneView) -> Vec<(&'static str, Value)> {"
+],
+"40": [
+"",
+"pub fn sections(view: &PhoneView) -> Vec<(&'static str, Value)> {"
+],
+"46": [
+"",
+"fn a_result_is_told_without_folders_failed_parts_first() {",
+"fn a_second_press_counts_once_for_what_it_was_asked_for_and_in_time() {",
+"fn card_json(card: &Card, roots: &Roots) -> Value {",
+"fn content_json(content: &Content, p: usize, told: &dyn Fn(&str) -> String) -> V",
+"fn only_a_picture_of_a_size_to_send_leaves() {",
+"fn only_pictures_named_by_the_card_are_found() {",
+"fn picture(hub: &Hub, id: &str, slot: &str) -> Result<Reply, Reply> {",
+"fn picture_type(bytes: &[u8]) -> Option<&'static str> {",
+"fn read_picture(path: &Path) -> Option<Reply> {",
+"fn result_json(card: &Card, record: &ResultRecord, told: &dyn Fn(&str) -> String",
+"mod tests {"
+],
+"6": [
+"fn card_json(card: &Card, roots: &Roots) -> Value {",
+"fn is_network_path(path: &str) -> bool {",
+"fn keys(card: &Card) -> Vec<&str> {",
+"fn read_picture(path: &Path) -> Option<Reply> {",
+"fn start_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply>",
+"fn stop_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply> {",
+"pub fn sections(view: &PhoneView) -> Vec<(&'static str, Value)> {"
+],
+"7": [
+"",
+"fn act<T: Send + 'static>(",
+"fn allow_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply>",
+"fn answer(hub: &Hub, phone: &Device, id: &str, body: &Value) -> Result<Reply, Re",
+"fn needs_second(card: &Card, option: &str) -> bool {",
+"fn only_a_picture_of_a_size_to_send_leaves() {",
+"fn post(hub: &Hub, phone: &Device, parts: &[&str], body: &Value) -> Result<Reply",
+"fn put_aside(hub: &Hub, phone: &Device, id: &str, body: &Value) -> Result<Reply,",
+"fn record(view: &PhoneView, phone: &Device, what: &str, target: &str, more: Valu",
+"fn start_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply>",
+"fn stop_ghost(hub: &Hub, phone: &Device, body: &Value) -> Result<Reply, Reply> {",
+"fn todo_write(hub: &Hub, phone: &Device, what: &str, text: &str, op: Op) -> Resu",
+"fn unavailable() -> Reply {",
+"pub fn sections(view: &PhoneView) -> Vec<(&'static str, Value)> {"
+]
+},
+"crates/app/src/phone/events.rs": {
+"7": [
+"",
+"fn drop(&mut self) {",
+"impl Place {",
+"pub fn run(",
+"pub fn take(open: &Arc<AtomicUsize>) -> Option<Self> {"
+]
+},
+"crates/app/src/phone/mod.rs": {
+"7": [
+"",
+"pub struct Hub {"
+],
+"8": [
+"",
+"fn a_taken_port_can_be_tried_again_and_phones_stay_listed(cx: &mut TestAppContex",
+"fn switch_off(&mut self) {",
+"fn watch_tailscale(",
+"pub fn notify(items: Vec<push::Item>, open: Vec<String>, cx: &App) {",
+"pub fn paired(cx: &App) -> bool {",
+"pub fn status(cx: &App) -> Option<Status> {",
+"pub struct Link {",
+"pub(crate) fn test_pair(dirs: &Dirs, settings: &mut Settings, cx: &mut App) {"
+]
+},
+"crates/app/src/phone/pair.rs": {
+"8": [
+"pub fn vapid(&self) -> io::Result<Vapid> {"
+]
+},
+"crates/app/src/phone/push.rs": {
+"8": [
+"fn send(",
+"pub fn deliver(",
+"pub fn load(path: &Path) -> io::Result<Self> {"
+]
+},
+"crates/app/src/phone/push_tests.rs": {
+"8": [
+"",
+"fn an_address_that_is_gone_is_forgotten_and_the_phone_stays_paired() {"
+]
+},
+"crates/app/src/phone/redact.rs": {
+"3": [
+"",
+"pub fn of(view: &PhoneView) -> Self {"
+],
+"6": [
+"fn an_unknown_absolute_path_keeps_only_its_name() {",
+"fn is_name(c: char) -> bool {",
+"fn known_folders_leave_the_text_and_what_is_approved_stays() {",
+"fn path_start(chars: &[char], at: usize) -> Option<Start> {",
+"fn starts_kept(text: &[char], keep: &[&str]) -> bool {",
+"fn unknown_path(chars: &[char], at: usize) -> Option<(usize, String)> {",
+"pub fn of(view: &PhoneView) -> Self {",
+"pub fn scrub(&self, text: &str, keep: &[&str]) -> String {"
+]
+},
+"crates/app/src/phone/server.rs": {
+"7": [
+"fn paired(request: &Request, hub: &Hub, phone: &Device) -> Response {"
+]
+},
+"crates/app/src/phone/web_tests.rs": {
+"46": [
+"fn a_result_card_reads_as_text_and_opens_one_part_at_a_time() {",
+"fn only_card(page: &mut Page, card: &Value) {",
+"fn the_page_in_a_browser() {"
+],
+"7": [
+"fn serve(stream: TcpStream, fake: &Mutex<Fake>) -> std::io::Result<()> {",
+"fn the_page_in_a_browser() {"
+],
+"9": [
+"",
+"fn a_ghost_not_allowed_offers_allow_not_start() {",
+"fn an_urgent_card_never_moves_what_is_typed_in() {",
+"fn markup_is_text(page: &mut Page, view: &str) {",
+"fn serve(stream: TcpStream, fake: &Mutex<Fake>) -> std::io::Result<()> {",
+"fn the_page_in_a_browser() {"
+]
+},
+"crates/app/src/result_view.rs": {
+"40": [
+"fn view(body: &str, record: ResultRecord) -> ResultView {",
+"pub fn result_view(card: &Card, _now: OffsetDateTime) -> ResultView {"
+],
+"42": [
+"",
+"fn part(name: &str, state: PartState, cost: Option<u64>) -> Part {",
+"pub fn result_view(card: &Card, _now: OffsetDateTime) -> ResultView {",
+"pub struct PartRow {"
+]
+},
+"crates/app/src/session_bar.rs": {
+"21": [
+"fn a_terminal_entry_is_named_by_kind_and_number() {",
+"fn button_tip(launch: Launch) -> &'static str {",
+"fn is_menu_key(stroke: &Keystroke) -> bool {",
+"fn render_button(&self, launch: Launch, cx: &mut Context<Self>) -> AnyElement {",
+"fn render_entry(&self, entry: Entry, cx: &mut Context<Self>) -> AnyElement {",
+"pub fn new(",
+"pub fn start_folder(current: Option<PathBuf>, root: &Path) -> PathBuf {",
+"pub struct SessionBar {",
+"pub(crate) mod rows {",
+"struct Entry {"
+],
+"26": [
+"fn actions(card: bool, browser: bool, taken: bool) -> Vec<Action> {"
+]
+},
+"crates/app/src/settings_view.rs": {
+"14": [
+"pub fn save(&mut self, cx: &mut Context<Self>) {"
+],
+"19": [
+"pub fn new(",
+"pub struct SettingsView {"
+],
+"20": [
+"pub enum SettingsEvent {",
+"pub fn save(&mut self, cx: &mut Context<Self>) {"
+],
+"23": [
+"",
+"pub fn new(",
+"pub struct SettingsView {"
+],
+"25": [
+"pub fn new(",
+"pub struct SettingsView {"
+],
+"26": [
+"",
+"fn focus_search(&self, window: &mut Window, cx: &mut App) {",
+"fn show_row(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {",
+"impl EventEmitter<SettingsEvent> for SettingsView {}",
+"pub fn scroll_to_y(&self, y: gpui::Pixels) {",
+"pub struct SettingsView {"
+],
+"35": [
+"",
+"pub fn new(",
+"pub struct SettingsView {"
+],
+"39": [
+"pub fn new(",
+"pub struct SettingsView {"
+]
+},
+"crates/app/src/settings_view/preview.rs": {
+"28": [
+"",
+"pub(super) fn picture(row: &Setting, s: &Settings) -> Option<Picture> {"
+],
+"39": [
+"pub(super) fn picture(row: &Setting, s: &Settings) -> Option<Picture> {"
+]
+},
+"crates/app/src/settings_view/registry.rs": {
+"18": [
+"fn every_key_of_settings_has_one_row() {"
+],
+"19": [
+"fn every_key_of_settings_has_one_row() {"
+],
+"35": [
+"fn every_key_of_settings_has_one_row() {"
+],
+"39": [
+"fn every_key_of_settings_has_one_row() {"
+]
+},
+"crates/app/src/settings_view/sections/accounts.rs": {
+"18": [
+""
+],
+"20": [
+"",
+"fn account_row(&self, row: Row, cx: &mut Context<Self>) -> Div {",
+"fn change_accounts(",
+"fn check_login(&mut self, id: Option<String>, cx: &mut Context<Self>) {",
+"fn name_input(&mut self, account: &Account, window: &mut Window, cx: &mut Contex",
+"fn sign_in_ended(&mut self, ok: bool, window: &mut Window, cx: &mut Context<Self",
+"pub fn account_rows(&self, cx: &gpui::App) -> Vec<Row> {",
+"pub fn remove_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {",
+"pub fn set_account_name(&mut self, id: &str, name: &str, cx: &mut Context<Self>)",
+"pub fn watch_sessions(&mut self, area: &Entity<TerminalArea>, cx: &mut Context<S",
+"pub(in crate::settings_view) fn watch_accounts(",
+"pub(in crate::settings_view) struct Accounts {"
+],
+"35": [
+"fn name_input(",
+"pub fn watch_sessions(&mut self, area: &Entity<TerminalArea>, cx: &mut Context<S"
+]
+},
+"crates/app/src/settings_view/sections/claude.rs": {
+"19": [
+"fn repos_list(&self, cx: &mut Context<Self>) -> Div {"
+],
+"35": [
+"",
+"fn main_checkout_of(folder: &Path) -> Result<PathBuf, String> {",
+"fn repos_list(&self, cx: &mut Context<Self>) -> Div {",
+"impl SettingsView {",
+"pub fn agent_lines(&self) -> Vec<String> {",
+"pub fn remove_repo(&mut self, i: usize, cx: &mut Context<Self>) {"
+]
+},
+"crates/app/src/settings_view/sections/ghosts.rs": {
+"18": [
+""
+],
+"26": [
+"pub(in crate::settings_view) struct State {"
+],
+"44": [
+"",
+"fn save_switch(view: &SettingsView, s: &mut Settings, errors: &mut Errors, cx: &",
+"pub(in crate::settings_view) fn new(",
+"pub(in crate::settings_view) struct State {"
+]
+},
+"crates/app/src/settings_view/sections/layout.rs": {
+"18": [
+"pub fn set_panel_side(&mut self, panel: Panel, side: Side, cx: &mut Context<Self"
+],
+"23": [
+"",
+"pub fn move_top_item(&mut self, item: TopItem, by: isize, cx: &mut Context<Self>",
+"pub fn set_panel_side(&mut self, panel: Panel, side: Side, cx: &mut Context<Self"
+]
+},
+"crates/app/src/settings_view/sections/status_bar.rs": {
+"18": [
+"fn draw_items(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView>)"
+],
+"25": [
+"",
+"fn draw_items(view: &SettingsView, _: &Setting, cx: &mut Context<SettingsView>)",
+"pub fn set_status_item(&mut self, name: &str, shown: bool, cx: &mut Context<Self"
+]
+},
+"crates/app/src/settings_view/sections/tickets.rs": {
+"18": [
+"fn remove_row(&mut self, i: usize, cx: &mut Context<Self>) {"
+],
+"39": [
+"fn remove_row(&mut self, i: usize, cx: &mut Context<Self>) {",
+"impl SettingsView {"
+]
+},
+"crates/app/src/sidebar.rs": {
+"21": [
+"pub fn new("
+],
+"25": [
+"pub fn new("
+],
+"26": [
+"pub fn new("
+],
+"34": [
+"fn render_detail(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyEleme",
+"pub fn open_detail(&mut self, id: &str, cx: &mut Context<Self>) {",
+"pub(crate) fn refresh_ghost(&mut self, cx: &mut Context<Self>) {",
+"struct Detail {"
+],
+"42": [
+"",
+"fn render_detail(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyEleme",
+"pub fn agent_ready(&self) -> bool {",
+"pub fn set_agent_ready(&mut self, on: bool, cx: &mut Context<Self>) {",
+"struct Detail {"
+]
+},
+"crates/app/src/start_box.rs": {
+"20": [
+"",
+"fn check_login(&mut self, cx: &mut Context<Self>) {",
+"fn render_accounts(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {",
+"pub(crate) fn account_name(account: &Account) -> String {"
+],
+"21": [
+"fn load(&mut self, cx: &mut Context<Self>) {"
+],
+"22": [
+"",
+"fn account_line(plan: Option<&str>, used: Option<u32>) -> (String, Level) {",
+"fn load(&mut self, cx: &mut Context<Self>) {",
+"fn poll_sign_in(&mut self, cx: &mut Context<Self>) -> bool {",
+"fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement",
+"fn render_accounts(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {",
+"fn render_row(&self, at: usize, row: &Row, cx: &mut Context<Self>) -> impl IntoE",
+"fn select(&mut self, at: usize, cx: &mut Context<Self>) {",
+"fn start(&mut self, cx: &mut Context<Self>) {",
+"impl Render for StartBox {",
+"pub fn account(&self, cx: &gpui::App) -> Option<String> {",
+"pub fn has_focus(&self, window: &Window, cx: &gpui::App) -> bool {",
+"pub fn new(area: Entity<TerminalArea>, window: &mut Window, cx: &mut Context<Sel",
+"pub fn open(&mut self, launch: Launch, window: &mut Window, cx: &mut Context<Sel",
+"pub struct StartBox {",
+"pub(crate) fn account_label(",
+"pub(crate) fn focused(&self, window: &Window, cx: &gpui::App) -> Option<&'static",
+"pub(crate) fn launch(&self) -> Launch {",
+"pub(crate) fn pick(&mut self, id: Option<String>, cx: &mut Context<Self>) {"
+]
+},
+"crates/app/src/status_bar_model.rs": {
+"24": [
+"fn the_least_important_drop_first() {",
+"pub enum SegmentKey {",
+"pub fn group(self) -> Group {",
+"pub fn item(self) -> Option<&'static str> {",
+"pub fn priority(self) -> u8 {",
+"pub fn tone(self, level: Level) -> Tone {",
+"pub fn visible(mut segments: Vec<Segment>, hidden: &[String]) -> Vec<Segment> {",
+"pub fn with_account(segments: Vec<Segment>, hidden: &[String], account: Segment)"
+]
+},
+"crates/app/src/terminal_area.rs": {
+"16": [
+"pub fn new(",
+"pub struct TerminalArea {"
+],
+"19": [
+"pub fn set_cwd(&mut self, cwd: PathBuf) {"
+],
+"20": [
+"pub fn new(",
+"pub fn set_context(&mut self, ws: Workspace, settings: Settings) {",
+"pub struct TerminalArea {"
+],
+"21": [
+"pub enum AreaEvent {",
+"pub fn numbers(&self) -> &Numbers {",
+"pub struct DragSource {"
+],
+"25": [
+"",
+"pub enum AreaEvent {",
+"pub fn status_bar_hidden(&self) -> &[String] {"
+],
+"26": [
+"",
+"pub enum AreaEvent {"
+],
+"33": [
+"pub fn new("
+],
+"4": [
+"",
+"pub fn new("
+]
+},
+"crates/app/src/terminal_area/cards.rs": {
+"20": [
+"fn a_phone_reads_the_limits_of_each_account() {",
+"fn account_limits(report: &UsageReport, further: &[Account]) -> Vec<(Option<Stri",
+"pub fn phone_view(&self) -> Option<PhoneView> {",
+"pub struct PhoneView {"
+]
+},
+"crates/app/src/terminal_area/ghosts.rs": {
+"3": [
+"",
+"fn read(",
+"fn work(",
+"pub fn stop_ghost(&mut self, ticket: &str) -> Result<(), String> {",
+"pub(super) fn start_ghosts(&mut self, cx: &mut Context<Self>) {"
+],
+"4": [
+"",
+"enum Command {",
+"fn new(ws: Workspace, dirs: Dirs) -> Self {",
+"fn read(",
+"fn shutdown(&mut self) {",
+"fn spawn(",
+"fn take_ghosts(&mut self, cx: &mut Context<Self>) {",
+"fn the_thread_directs_while_on_and_lets_go_when_quitting() {",
+"fn work(",
+"impl TerminalArea {",
+"mod tests {",
+"pub(crate) struct Ghosts {",
+"struct Worker {"
+],
+"5": [
+"",
+"fn keep_error(&mut self, new: Option<String>, acted: bool) {",
+"fn tick("
+]
+},
+"crates/app/src/terminal_area/keymap.rs": {
+"21": [
+"fn the_session_bar_has_a_shortcut() {",
+"pub fn default_chord(&self) -> Chord {"
+],
+"22": [
+"pub fn bind_keys(cx: &mut App) {"
+]
+},
+"crates/app/src/terminal_area/launch.rs": {
+"10": [
+"",
+"fn account_shell(",
+"fn begin(",
+"fn open_account_shell(",
+"fn place_tab(&mut self, window: WindowId, tab: Tab, cx: &mut Context<Self>) {",
+"fn type_fresh_messages(&mut self, cx: &mut Context<Self>) -> bool {",
+"pub fn new_tab(&mut self, window: WindowId, cx: &mut Context<Self>) {",
+"pub fn split(&mut self, window: WindowId, axis: Axis, cx: &mut Context<Self>) {",
+"pub fn start_in(",
+"pub(crate) fn continue_fresh(",
+"pub(super) fn account_share(",
+"pub(super) fn terminal_view_of("
+],
+"13": [
+"fn fresh_reasons(&self, record: &SessionRecord) -> Option<(Vec<Reason>, u64)> {"
+],
+"20": [
+"pub(crate) fn account_mark("
+]
+},
+"crates/app/src/terminal_area/poll.rs": {
+"16": [
+"fn header_job(&self, branches: Branches) -> Option<HeaderJob> {",
+"fn save(&mut self, dirs: &Dirs) {",
+"pub(super) fn save_usage(&self) {",
+"pub(super) fn start_polling(&mut self, cx: &mut Context<Self>) {"
+],
+"20": [
+"",
+"fn totals(",
+"impl TerminalArea {",
+"pub(super) fn apply_poll(&mut self, result: Option<PollResult>, cx: &mut Context",
+"pub(super) fn poll_job(&mut self) -> Option<PollJob> {",
+"pub(super) fn run(self) -> Option<PollResult> {",
+"pub(super) struct PollJob {",
+"pub(super) struct PollResult {",
+"pub(super) struct TickerState {"
+],
+"44": [
+"pub(super) fn run(self) -> Option<PollResult> {"
+]
+},
+"crates/app/src/terminal_area/restoring.rs": {
+"10": [
+"",
+"enum Job {",
+"fn restore_job(&mut self, item: &Item, session: Option<String>) -> Result<Job, S",
+"fn restore_settle(&mut self, rest: Offer, cx: &mut Context<Self>) {",
+"fn restore_steps(",
+"fn saved_tab(&self, tab: &Tab) -> Option<SavedTab> {",
+"pub(super) fn new(store: RestoreStore) -> Self {"
+]
+},
+"crates/app/src/terminal_view.rs": {
+"30": [
+"",
+"fn go_live(&mut self) {",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"fn render_jump(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option",
+"fn sync_screen(&mut self) {",
+"pub fn new(handle: TerminalHandle, pasted_dir: PathBuf, cx: &mut Context<Self>)",
+"pub fn pinned_at(&self) -> Option<(usize, Range<usize>)> {",
+"pub struct TerminalView {"
+]
+},
+"crates/app/src/terminal_window.rs": {
+"19": [
+"",
+"fn tab_drag_end(&mut self, ev: &MouseUpEvent, window: &mut Window, cx: &mut Cont",
+"pub fn ticker(&self) -> &Entity<Ticker> {"
+],
+"21": [
+"",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl"
+],
+"43": [
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"fn render_status("
+]
+},
+"crates/app/src/ticker.rs": {
+"20": [
+"pub fn segments(&self, cx: &gpui::App) -> Vec<Segment> {"
+],
+"24": [
+"",
+"enum Place {",
+"fn fit_fresh(widths: &[(u8, f32)], compact: f32, available: f32) -> (bool, Vec<b",
+"fn path(self) -> SharedString {",
+"fn place_label(place: Place, f: &Focused) -> Option<String> {",
+"fn priority(self) -> u8 {",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"fn render_cards_button(&self, cx: &mut Context<Self>) -> AnyElement {",
+"fn render_item(&self, item: &TickerItem, cx: &mut Context<Self>) -> AnyElement {",
+"fn render_place(&self, place: Place, label: String, f: &Focused) -> AnyElement {",
+"fn the_panel_starts_under_its_chip_and_stays_inside_the_strip() {",
+"impl Place {",
+"impl Render for Ticker {",
+"impl Ticker {",
+"pub fn items(&self, cx: &gpui::App) -> Vec<TickerItem> {",
+"pub fn new(",
+"pub fn perform(&mut self, action: TickerAction, cx: &mut Context<Self>) {",
+"pub fn segments(&self, cx: &gpui::App) -> Vec<Segment> {",
+"pub struct Ticker {"
+],
+"25": [
+"",
+"fn drag_resize(&mut self, y: Pixels, cx: &mut Context<Self>) {",
+"fn end_resize(&mut self, cx: &mut Context<Self>) {",
+"fn place_label(place: Place, f: &Focused) -> Option<String> {",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"fn render_activity(&self, cx: &mut Context<Self>) -> AnyElement {",
+"fn render_cards_button(&self, card: CardButton, cx: &mut Context<Self>) -> AnyEl",
+"fn render_checks(",
+"fn render_place(&self, place: Place, label: String, f: &Focused) -> AnyElement {",
+"fn render_running(&self, label: String, cx: &mut Context<Self>) -> AnyElement {",
+"fn render_segment(segment: &Segment, reset: bool, theme: &gpui_component::Theme)",
+"fn render_usage(",
+"fn rules_within(s: &Segment) -> usize {",
+"fn scale(size: u32) -> f32 {",
+"fn segment_width(s: &Segment, _size: u32) -> f32 {",
+"fn start_resize(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {",
+"fn text_for_height(_height: f32) -> u32 {",
+"fn text_for_height(height: f32) -> u32 {",
+"fn text_width(text: &str) -> f32 {",
+"fn the_token_counts_take_their_rules_and_go_together() {",
+"impl Ticker {",
+"pub fn meter_width(_text: u32) -> f32 {",
+"pub fn new(",
+"pub fn painted(&self, key: &str) -> Option<Bounds<Pixels>> {",
+"pub fn strip_height(_text: u32) -> f32 {",
+"pub struct Ticker {",
+"pub(crate) fn bar_content(size: u32, icon: Option<Icon>, label: Option<SharedStr",
+"pub(crate) fn meter_bar(p: u32, theme: &gpui_component::Theme) -> impl IntoEleme"
+],
+"26": [
+"",
+"fn open_menu(",
+"fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoEl",
+"fn render_activity(&self, size: u32, cx: &mut Context<Self>) -> AnyElement {",
+"fn render_cards_button(",
+"fn render_checks(",
+"fn render_running(&self, label: String, size: u32, cx: &mut Context<Self>) -> An",
+"fn render_usage(",
+"pub fn new(",
+"pub struct Ticker {"
+],
+"43": [
+"",
+"mod tests {",
+"pub fn new("
+]
+},
+"crates/app/src/ticker_model.rs": {
+"24": [
+"fn a_card_put_aside_keeps_a_quiet_way_back_and_awaits_nothing() {",
+"pub enum TickerAction {",
+"pub fn build(input: &TickerInput<'_>) -> Vec<TickerItem> {",
+"pub fn card_button(items: &[TickerItem]) -> CardButton {"
+],
+"40": [
+"",
+"fn an_unfinished_tree_card_is_in_no_chip() {",
+"fn tickets_await_on_a_question_or_a_decision_and_never_while_off() {",
+"pub fn chip_keys(input: &TickerInput<'_>) -> ChipKeys {"
+]
+},
+"crates/app/src/todo_panel.rs": {
+"28": [
+"fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement",
+"pub fn bind_keys(cx: &mut App) {"
+]
+},
+"crates/app/src/toolbar.rs": {
+"23": [
+"",
+"fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {",
+"pub fn crossfade(mut self) -> Self {",
+"pub fn new(id: &'static str, icon: &'static str, label: impl Into<SharedString>)",
+"pub struct ToolbarButton {"
+],
+"26": [
+"fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {"
+]
+},
+"crates/app/src/top_bar.rs": {
+"23": [
+"",
+"fn an_unknown_name_is_ignored_and_a_new_button_takes_its_default_place() {",
+"fn top_press(&mut self, item: TopItem, x: f32) {",
+"pub enum Mark {",
+"pub fn drag_started(_dx: f32) -> bool {",
+"pub fn ghosts_mark(running: usize, reduce_motion: bool) -> Option<Mark> {",
+"pub fn moved(_order: &[TopItem], _item: TopItem, _to: usize) -> Vec<TopItem> {",
+"pub fn name_of(_item: TopItem) -> &'static str {",
+"pub fn ordered(_saved: &[String]) -> Vec<TopItem> {",
+"pub fn shown(_order: &[TopItem], _hidden: &[String], _tickets: bool) -> Vec<TopI",
+"pub(crate) fn top_drag_move(",
+"pub(crate) fn top_release(&mut self, window: &mut Window, cx: &mut Context<Self>"
+],
+"26": [
+"",
+"pub(crate) fn top_actions("
+]
+},
+"crates/app/src/usage_panel.rs": {
+"20": [
+"",
+"fn a_part_per_account_and_one_account_looks_as_before() {",
+"pub fn by_account(",
+"pub fn sections(&self, cx: &gpui::App) -> Vec<Section> {"
+],
+"32": [
+"",
+"fn a_part_per_account_and_one_account_looks_as_before() {",
+"fn group_of(title: &'static str, empty: &'static str, _uses: Vec<GroupUse>) -> G",
+"fn line(row: Row, theme: &Theme, head: bool) -> AnyElement {",
+"fn load(&mut self, cx: &mut Context<Self>) {",
+"fn model_rows(",
+"fn periods(today: u64, week: u64) -> Periods {",
+"fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement",
+"fn row(label: String, indent: bool, tokens: &Tokens, cost: Option<u64>) -> Row {",
+"fn rows_per_model_then_per_session_for_each_period_with_use() {",
+"fn the_table_has_no_session_rows() {",
+"mod tests {",
+"pub fn by_account(",
+"pub fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {",
+"pub fn group_labels(&self) -> Vec<Vec<String>> {",
+"pub fn new(",
+"pub fn sections(&self, cx: &gpui::App) -> Vec<Section> {",
+"pub fn table(report: &UsageReport, name: impl Fn(&str) -> Option<u32>) -> Vec<Se",
+"pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {",
+"pub struct Row {",
+"pub struct Section {",
+"pub struct UsagePanel {",
+"struct GroupRow {"
+]
+},
+"crates/app/src/wide_view.rs": {
+"43": [
+"",
+"impl Look {",
+"pub fn back(&mut self) -> bool {",
+"pub fn columns<T: Clone>(_boxes: &[T], _leading: &[bool]) -> (Vec<T>, Vec<T>) {",
+"pub fn drag_to(&mut self, _at: f32) {}",
+"pub fn nudge(&mut self, _by: f32) {}",
+"pub fn panel_width(_window: f32) -> f32 {",
+"pub fn widen(&mut self, _card: &str) {}"
+]
+}
+}

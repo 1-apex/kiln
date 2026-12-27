@@ -1,10 +1,10 @@
 # STATUS
 
-_Last updated: 2026-12-26_
+_Last updated: 2026-12-27_
 
 Plan: [docs/PLAN.md](docs/PLAN.md) · Phases: [docs/PHASES.md](docs/PHASES.md) · ADRs: [docs/adr/](docs/adr/) · CI: [docs/CI.md](docs/CI.md) · Speed: [docs/CI-SPEED.md](docs/CI-SPEED.md), [speed page](docs/speed-tracking.html) · Manual checks: [MANUAL-CHECKS.md](MANUAL-CHECKS.md)
 
-Last run: the app split (pull requests #23 to #48). Deferred by the owner: the Claude settings check, the app-side card fixes and the other small items.
+Last run: the app split (pull requests #23 to #49 and its closing one, [plan status](docs/plans/2026-12-26-app-split/STATUS.md)). Deferred by the owner: the Claude settings check and the other small items.
 
 Speed targets still open: CI wall median under 240 s (383 s, n 1 of 10); tokens per sub-phase 1.44 M weighted against a 0.91 M target.
 
@@ -19,12 +19,12 @@ Not tried by hand: phone notifications (64.2), graph view, most screens.
 
 ## In progress
 
-- App split: on `main` through pull requests #23 to #48. SP-29 (higher local limit, now closing on two test timeouts) and SP-31 (counts of the run) are finishing. Counts: [CI-SPEED.md](docs/CI-SPEED.md#counts-of-the-app-split-run-m).
+- App split: on `main` through pull requests #23 to #49; SP-31 (counts and the plan copy) has its own closing pull request. SP-29 (higher local limit, left at 4): merged (#49); closing waits for the owner's answer. Counts: [CI-SPEED.md](docs/CI-SPEED.md#counts-of-the-app-split-run-m).
 
 ## Next
 
 1. CI speed, from [CI-SPEED.md](docs/CI-SPEED.md): keep the test job green; keep other load off the Windows runners; shorten the slowest e2e tests and fix flaky ones; agent loop.
-2. Open minors (handoff queue): 60.2 grown-box layout and tests; 64.2 push sends one at a time and drops non-404/410 errors silently; flaky notify e2e timeouts; `spike/target` is uncapped.
+2. Open minors (handoff queue): 60.2 grown-box layout and tests; 64.2 push sends one at a time and drops non-404/410 errors silently; flaky notify e2e timeouts; `spike/target` is uncapped; app split [minor findings](docs/plans/2026-12-26-app-split/STATUS.md#minor-findings).
 3. README pictures; package workflow.
 
 ## Dropped
