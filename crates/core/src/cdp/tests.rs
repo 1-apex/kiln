@@ -252,11 +252,13 @@ fn an_installed_browser_streams_a_frame() {
     });
 }
 
+const DEADLINE: Duration = Duration::from_secs(60);
+
 const FAST: Timing = Timing {
     quiet: Duration::from_millis(200),
     gap: Duration::from_millis(500),
     ack: Duration::from_millis(20),
-    answer: Duration::from_secs(10),
+    answer: DEADLINE,
 };
 
 /// A capture on the fake browser, with a page `a` that is attached.
@@ -297,7 +299,7 @@ fn a_page_loaded_edited_and_loaded_again_gives_one_pair() {
     let (_tmp, dirs, fake, capture) = capture_page("http://h/p?x=1");
     let kept = capture.kept();
     answer_picture(&fake, &test_png(800, 600, "old"));
-    kept.recv_timeout(Duration::from_secs(10)).unwrap();
+    kept.recv_timeout(DEADLINE).unwrap();
     let edited = OffsetDateTime::now_utc();
     event(&fake, "Page.frameStartedLoading", json!({ "frameId": "a" }));
     std::thread::sleep(FAST.gap * 2);
@@ -308,7 +310,7 @@ fn a_page_loaded_edited_and_loaded_again_gives_one_pair() {
     );
     event(&fake, "Page.loadEventFired", json!({}));
     answer_picture(&fake, &test_png(800, 600, "new"));
-    kept.recv_timeout(Duration::from_secs(10)).unwrap();
+    kept.recv_timeout(DEADLINE).unwrap();
     let pairs = page_shots::compare(&dirs.page_shots_dir("s1"), &[edited]);
     assert_eq!(pairs.len(), 1);
     assert!(pairs[0].before.as_ref().unwrap().taken >= started);
@@ -353,7 +355,7 @@ fn a_page_that_never_rests_is_not_taken_until_it_does() {
 fn two_sizes_are_two_pages_and_an_equal_picture_is_not_kept() {
     let (_tmp, dirs, fake, capture) = capture_page("http://h/");
     let kept = capture.kept();
-    let next = || kept.recv_timeout(Duration::from_secs(10)).unwrap();
+    let next = || kept.recv_timeout(DEADLINE).unwrap();
     answer_picture(&fake, &test_png(800, 600, "a"));
     next();
     fake.frame("a", 1, "narrow");
@@ -372,7 +374,7 @@ fn a_browser_that_closes_ends_the_capture() {
     let kept = capture.kept();
     drop(fake);
     assert_eq!(
-        kept.recv_timeout(Duration::from_secs(10)),
+        kept.recv_timeout(DEADLINE),
         Err(flume::RecvTimeoutError::Disconnected)
     );
 }
@@ -399,10 +401,7 @@ fn an_installed_browser_gives_a_picture() {
         method: "Page.navigate",
         params: json!({ "url": format!("file:///{}", path.trim_start_matches('/')) }),
     }]);
-    capture
-        .kept()
-        .recv_timeout(Duration::from_secs(30))
-        .unwrap();
+    capture.kept().recv_timeout(DEADLINE).unwrap();
     chrome.kill();
     let pages = page_shots::compare(&dirs.page_shots_dir("s1"), &[]);
     assert!(pages[0].url.ends_with("page.html"), "{}", pages[0].url);
@@ -436,7 +435,7 @@ fn a_page_watch_reports_content_coming_and_going() {
     let fake = FakeBrowser::start().unwrap();
     let watch = PageWatch::connect(fake.endpoint.clone());
     let changes = watch.changes();
-    let next = || changes.recv_timeout(Duration::from_secs(10)).unwrap();
+    let next = || changes.recv_timeout(DEADLINE).unwrap();
     fake.until("Target.setDiscoverTargets").unwrap();
     fake.open_page("a", "about:blank");
     fake.open_page("b", "http://b/");

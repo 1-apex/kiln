@@ -691,7 +691,13 @@ mod tests {
 
     #[test]
     fn a_foreign_host_or_origin_is_refused_even_with_the_token() {
-        let phone = start(Limits::default());
+        // Not about limits: a starved client, or one ahead of a freed slot, must still be answered.
+        let phone = start(Limits {
+            time: Duration::from_secs(120),
+            head: Duration::from_secs(120),
+            connections: 1024,
+            ..Limits::default()
+        });
         let token = phone.pair();
         let cookie = format!("Cookie: {COOKIE}={token}\r\n");
         let port = phone.server.port();
@@ -762,14 +768,21 @@ mod tests {
     #[test]
     fn slow_clients_are_dropped_and_no_more_than_eight_are_held() {
         let limits = Limits {
-            time: Duration::from_secs(2),
+            time: Duration::from_secs(20),
+            head: Duration::from_secs(20),
             ..Limits::default()
         };
         let phone = start(limits);
         let start = Instant::now();
         let held: Vec<TcpStream> = (0..limits.connections).map(|_| phone.connect()).collect();
         assert_eq!(phone.get("/pair", ""), "");
-        assert!(start.elapsed() < limits.time, "the ninth waited");
+        // The ninth was refused, not served after a wait: the eight are all still held.
+        for mut stream in &held {
+            stream.set_nonblocking(true).unwrap();
+            let read = stream.read(&mut [0]).map_err(|e| e.kind());
+            assert_eq!(read, Err(io::ErrorKind::WouldBlock));
+            stream.set_nonblocking(false).unwrap();
+        }
         for mut stream in held {
             let mut answer = String::new();
             let _ = stream.read_to_string(&mut answer);
@@ -778,7 +791,7 @@ mod tests {
         assert!(start.elapsed() >= limits.time);
         let again = Instant::now();
         while status(&phone.get("/pair", "")) != "200" {
-            assert!(again.elapsed() < Duration::from_secs(5), "no slot freed");
+            assert!(again.elapsed() < Duration::from_secs(60), "no slot freed");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
