@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: package.sh <version> <bin-dir> <out-dir>. Builds Kiln.app and a .dmg (unsigned).
+# Usage: package.sh <version> <bin-dir> <out-dir>. Builds Kiln.app (ad-hoc signed) and a .dmg.
 set -euo pipefail
 version=$1 bin=$2 out=$3
 stage=$(mktemp -d)
@@ -33,5 +33,10 @@ cat > "$app/Info.plist" <<PLIST
 </plist>
 PLIST
 plutil -lint "$app/Info.plist"
+# Ad-hoc signature, helpers first, then the bundle: without a sealed bundle macOS calls a
+# downloaded app "damaged". Not notarized, so Gatekeeper still asks once.
+codesign --force --sign - "$app/MacOS/kiln" "$app/MacOS/kiln-hook"
+codesign --force --sign - "$stage/Kiln.app"
+codesign --verify --deep --strict "$stage/Kiln.app"
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname Kiln -srcfolder "$stage" -format UDZO -ov "$out/kiln-$version-macos-$(uname -m).dmg"
