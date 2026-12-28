@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use gpui::{AsyncWindowContext, Bounds, Entity, Pixels, point, px, size};
+use gpui::{AsyncWindowContext, Bounds, Entity, Pixels, font, point, px, size};
 use kiln_core::cards::CardStore;
 use kiln_core::drift::resolve_card;
 use kiln_core::index::Index;
@@ -314,6 +314,23 @@ async fn wait_for_or(
     }
 }
 
+/// Fails unless the platform has a real text system. GPUI's stand-in (macOS built without
+/// `font-kit`) draws nothing and gives every character the same advance.
+fn check_text(cx: &mut AsyncWindowContext) {
+    let widths = cx.update(|_, cx| {
+        let text = cx.text_system();
+        let id = text.resolve_font(&font("IBM Plex Sans"));
+        let width = |ch| text.advance(id, px(16.0), ch).map(|a| a.width).ok();
+        (width('i'), width('W'))
+    });
+    match widths {
+        Ok((Some(i), Some(w))) if i < w => {}
+        other => fail(&format!(
+            "text is not drawn: advances of 'i' and 'W' are {other:?}"
+        )),
+    }
+}
+
 /// Runs one scenario in this process's window.
 pub async fn run(
     cx: &mut AsyncWindowContext,
@@ -321,6 +338,7 @@ pub async fn run(
     env: &SmokeEnv,
     scenario: Scenario,
 ) {
+    check_text(cx);
     let ws_root = setup(cx, &view, env).await;
     if let Some(area) = view.read_with(cx, |v, _| v.terminals().cloned()) {
         area.update(cx, |a, _| {
