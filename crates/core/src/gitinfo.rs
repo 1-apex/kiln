@@ -26,6 +26,7 @@ fn git_lines(cwd: &Path, args: &[&str]) -> Option<Vec<String>> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    crate::git::clear_inherited(&mut cmd);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

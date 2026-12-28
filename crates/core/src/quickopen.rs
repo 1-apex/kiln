@@ -46,6 +46,7 @@ fn git_files(root: &Path) -> Option<Listing> {
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
+    crate::git::clear_inherited(&mut cmd);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

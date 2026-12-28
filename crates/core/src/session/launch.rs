@@ -148,14 +148,14 @@ fn path_with_cli(hook: &Path, path: Option<std::ffi::OsString>) -> Option<String
 /// Current branch of the repository containing `cwd`; `None` outside a repository, on a
 /// detached HEAD, when git is missing, or when it takes longer than two seconds.
 pub fn current_branch(cwd: &Path) -> Option<String> {
-    let mut child = Command::new("git")
-        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+    let mut cmd = Command::new("git");
+    cmd.args(["rev-parse", "--abbrev-ref", "HEAD"])
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    crate::git::clear_inherited(&mut cmd);
+    let mut child = cmd.spawn().ok()?;
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {

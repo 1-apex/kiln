@@ -57,7 +57,6 @@ updated: 2026-12-27
 - Under `--on auto`, `both()` in `check.sh` returns this PC's result if the build machine drops out, so a green exit can lack the Linux comparison.
 - An empty folder `.claude\worktrees\sp-13` is held by some program; it can be deleted later.
 - e2e helpers that spawn git do not clear inherited git variables: `cards.rs`, `ghosts.rs`, `live_card.rs`, `no_comments.rs`, `page_shots.rs`, `phone.rs`, `search.rs`, `sessions.rs`, `status_bar.rs`, `ticket_usage.rs`, `warnings.rs`.
-- `core/src/gitinfo.rs:23`, `quickopen.rs:37` and `session/launch.rs:151` follow an inherited `GIT_DIR` (read only).
 - The index file lock at `core/src/index/mod.rs:221` has no time limit.
 - `core` `externals.rs:65` can read before it writes in a deferred transaction (untested inference: could give "database is locked").
 - `.github/scripts/tests/ci-tested.sh:20`: the stand-in `gh` ignores the query, so removing `&event=pull_request` from `ci-tested.sh:31` fails no test.

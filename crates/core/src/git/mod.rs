@@ -35,6 +35,21 @@ pub fn set_extra_env(env: Vec<(OsString, OsString)>) -> bool {
     EXTRA_ENV.set(env).is_ok()
 }
 
+/// Removes the variables that would point `cmd` at another repository than its folder's. Kiln
+/// inherits them when it is started from a git hook, for one.
+pub(crate) fn clear_inherited(cmd: &mut Command) {
+    for var in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_COMMON_DIR",
+        "GIT_PREFIX",
+    ] {
+        cmd.env_remove(var);
+    }
+}
+
 /// Runs `git <args>` in `dir` and returns its stdout. A non-zero exit, a spawn failure and a
 /// timeout are errors carrying git's own message.
 ///
@@ -74,16 +89,7 @@ where
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for var in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_COMMON_DIR",
-        "GIT_PREFIX",
-    ] {
-        cmd.env_remove(var);
-    }
+    clear_inherited(&mut cmd);
     cmd.env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0");
     for (k, v) in EXTRA_ENV.get().into_iter().flatten() {
