@@ -2,15 +2,17 @@
 //! database loses nothing, the next `sync` rebuilds it from the markdown files.
 
 mod externals;
+#[cfg(test)]
+mod lock_tests;
 mod query;
 mod service;
 mod sessions;
 mod snapshots;
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -32,6 +34,10 @@ pub const SCHEMA_VERSION: u32 = 6;
 /// Files modified this recently are always re-read: a same-size rewrite within the file system's
 /// timestamp granularity would otherwise go unnoticed.
 const RACY_WINDOW_NS: i64 = 2_000_000_000;
+
+/// How long [`lock_for_open`] waits for another opener. Long on purpose: the holder may itself wait
+/// out SQLite's 10 s busy timeout more than once and then VACUUM.
+const OPEN_LOCK_LIMIT: Duration = Duration::from_secs(30);
 
 const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -208,7 +214,12 @@ fn now_ns() -> i64 {
 
 /// Held while a database is checked, created, upgraded or reset, so that only one thread or
 /// process does that at a time. The file is left in place; dropping the handle unlocks it.
+/// Gives up with an error after [`OPEN_LOCK_LIMIT`].
 pub(crate) fn lock_for_open(path: &Path) -> Result<fs::File> {
+    lock_within(path, OPEN_LOCK_LIMIT)
+}
+
+fn lock_within(path: &Path, limit: Duration) -> Result<fs::File> {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
     let name = PathBuf::from(name);
@@ -218,8 +229,22 @@ pub(crate) fn lock_for_open(path: &Path) -> Result<fs::File> {
         .write(true)
         .open(&name)
         .map_err(|e| Error::io("open", &name, e))?;
-    file.lock().map_err(|e| Error::io("lock", &name, e))?;
-    Ok(file)
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => {
+                if start.elapsed() >= limit {
+                    return Err(Error::Index(format!(
+                        "gave up waiting for {}: this index is still being opened elsewhere, in this or another Kiln process",
+                        name.display()
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(TryLockError::Error(e)) => return Err(Error::io("lock", &name, e)),
+        }
+    }
 }
 
 /// Opens (or creates) the database at `path`, emptying it when it is corrupt or has another
