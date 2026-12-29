@@ -347,6 +347,8 @@ fn header_controls(
         "ghosts-title",
         "ghosts-switch",
         "ghosts-views",
+        "ghosts-view-list",
+        "ghosts-view-tree",
         "ghosts-close",
         "ghosts-build",
         "ghosts-review",
@@ -406,10 +408,17 @@ fn the_header_is_two_rows_at_320_px() {
     );
     assert_header_bounds(outer, &controls);
     assert_eq!(lines(&controls), 2, "{controls:?}");
+    let at = |name: &str| controls.iter().find(|(n, _)| *n == name).map(|(_, b)| *b);
+    let list = at("ghosts-view-list").expect("List is drawn");
+    let tree = at("ghosts-view-tree").expect("Tree is drawn");
+    assert!(
+        (list.right() - tree.left()).abs() < px(0.5),
+        "{list:?} {tree:?}"
+    );
 }
 
 #[test]
-fn the_header_stays_inside_a_200_px_panel() {
+fn the_header_wraps_to_three_rows_at_200_px() {
     let mut h = Harness::sized("ghosts-header-200", 480.0);
     h.open_workspace();
     let panel = open_panel(&mut h);
@@ -420,6 +429,7 @@ fn the_header_stays_inside_a_200_px_panel() {
         "{outer:?}"
     );
     assert_header_bounds(outer, &controls);
+    assert_eq!(lines(&controls), 3, "{controls:?}");
 }
 
 #[test]
@@ -446,6 +456,18 @@ fn stop_all_is_drawn_only_while_a_ghost_works() {
     assert!(!drawn(&h));
     show(&mut h, vec![row(1)]);
     assert!(drawn(&h));
+    let (outer, controls) = header_controls(&h, &panel);
+    let stop = panel
+        .read_with(&h.cx, |p, _| p.mark_bounds("ghosts-stop-all"))
+        .expect("Stop all is drawn");
+    assert!(
+        controls.iter().all(|(_, b)| stop.top() > b.bottom()),
+        "{stop:?} {controls:?}"
+    );
+    assert!(
+        outer.bottom() - stop.bottom() < px(8.0),
+        "{stop:?} {outer:?}"
+    );
     show(
         &mut h,
         vec![Row {

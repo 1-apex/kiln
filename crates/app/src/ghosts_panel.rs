@@ -356,16 +356,21 @@ impl Render for GhostsPanel {
         let (border, danger) = (theme.border, theme.danger);
         let show_tree = self.show_tree;
         let view_button = |id: &'static str, label: &'static str, tree: bool| {
-            Button::new(id)
-                .label(label)
-                .when(tree != show_tree, |b| b.ghost())
-                .small()
-                .h(HIT_TARGET)
-                .on_click(cx.listener(move |this, _, _, cx| this.set_tree(tree, cx)))
+            div()
+                .child(
+                    Button::new(id)
+                        .label(label)
+                        .when(tree != show_tree, |b| b.ghost())
+                        .small()
+                        .h(HIT_TARGET)
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_tree(tree, cx))),
+                )
+                .child(self.mark(id))
         };
         let views = div()
             .flex()
-            .gap(space::XS)
+            .flex_none()
+            .rounded(radius::MD)
             .child(view_button("ghosts-view-list", "List", false))
             .child(view_button("ghosts-view-tree", "Tree", true))
             .child(self.mark("ghosts-views"));
@@ -421,6 +426,7 @@ impl Render for GhostsPanel {
                 .label(format!("{name}: {current}"))
                 .small()
                 .h(HIT_TARGET)
+                .px(space::XS)
                 .tooltip(tip)
                 .dropdown_menu(move |menu, _, _| {
                     model_choices(&current)
