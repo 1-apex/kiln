@@ -25,9 +25,13 @@ const START_TIMEOUT: Duration = Duration::from_secs(20);
 const REMOVE_RETRY: Duration = Duration::from_millis(500);
 const REMOVE_LIMIT: Duration = Duration::from_secs(300);
 
-/// Folders still being removed in the background. Held during each try, so [`keep_folder`]
-/// waits out one under way.
-static REMOVING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// Folders still being removed in the background. Held only to change the list, never while
+/// removing.
+static REMOVING: Mutex<Vec<(PathBuf, Cancelled)>> = Mutex::new(Vec::new());
+
+/// One folder's cancel flag, held during each try to remove it, so [`keep_folder`] waits out a
+/// try of its own folder and no other.
+type Cancelled = Arc<Mutex<bool>>;
 
 /// [`ENV_BROWSER`], else an installed Chrome, Edge or Chromium. Nothing is downloaded.
 pub fn find_browser() -> Option<PathBuf> {
@@ -240,7 +244,8 @@ impl Browser {
     }
 
     /// Launches `exe` with its profile under `dir`, which this call creates and the Browser
-    /// owns. Blocks until the debug port is up (call off the UI thread).
+    /// owns. Blocks until the debug port is up (call off the UI thread). `dir` must not belong
+    /// to a browser still being killed.
     ///
     /// At `let mut this = Self`: Dropped on every error below, which kills both processes.
     pub fn launch(exe: &Path, dir: &Path, headed: bool) -> Result<Arc<Self>> {
@@ -362,8 +367,8 @@ impl Drop for Browser {
     }
 }
 
-fn removing() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
-    REMOVING.lock().unwrap_or_else(PoisonError::into_inner)
+fn unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// True once `dir` is gone.
@@ -382,19 +387,20 @@ fn remove_folder(dir: &Path) {
         std::thread::sleep(Duration::from_millis(50));
     }
     let dir = dir.to_path_buf();
-    removing().push(dir.clone());
+    let cancelled = Cancelled::default();
+    unpoisoned(&REMOVING).push((dir.clone(), cancelled.clone()));
     let _ = std::thread::Builder::new()
         .name("browser-remove".into())
         .spawn(move || {
             let start = Instant::now();
             loop {
                 std::thread::sleep(REMOVE_RETRY);
-                let mut left = removing();
-                if !left.contains(&dir) {
+                let stop = unpoisoned(&cancelled);
+                if *stop {
                     return;
                 }
                 if removed(&dir) || start.elapsed() > REMOVE_LIMIT {
-                    left.retain(|d| *d != dir);
+                    unpoisoned(&REMOVING).retain(|(_, c)| !Arc::ptr_eq(c, &cancelled));
                     return;
                 }
             }
@@ -403,7 +409,20 @@ fn remove_folder(dir: &Path) {
 
 /// A new browser takes `dir` (the headed fallback does): it is no longer to be removed.
 fn keep_folder(dir: &Path) {
-    removing().retain(|d| d != dir);
+    let found = queued(dir);
+    for cancelled in &found {
+        *unpoisoned(cancelled) = true;
+    }
+    unpoisoned(&REMOVING).retain(|(_, c)| !found.iter().any(|f| Arc::ptr_eq(f, c)));
+}
+
+/// The cancel flags of the removals of `dir`.
+fn queued(dir: &Path) -> Vec<Cancelled> {
+    unpoisoned(&REMOVING)
+        .iter()
+        .filter(|(d, _)| d == dir)
+        .map(|(_, c)| c.clone())
+        .collect()
 }
 
 /// Cleans up when the browser exits on its own (crash, or closed over the debug port).
@@ -477,6 +496,24 @@ mod tests {
         drop(held);
         std::thread::sleep(REMOVE_RETRY * 3);
         assert!(dir.exists());
+    }
+
+    /// Holding a folder's flag is what a try under way does. Had it held up the list too, this
+    /// would hang.
+    #[cfg(windows)]
+    #[test]
+    fn a_try_under_way_on_one_folder_does_not_hold_up_another() {
+        let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (dir, _, held) = held_folder(first.path());
+        let (next, _, next_held) = held_folder(second.path());
+        remove_folder(&dir);
+        let flags = queued(&dir);
+        let under_way = unpoisoned(&flags[0]);
+        remove_folder(&next);
+        keep_folder(&next);
+        drop(under_way);
+        keep_folder(&dir);
+        drop((held, next_held));
     }
 
     #[test]
@@ -640,7 +677,7 @@ mod tests {
         browser.kill();
         browser.kill();
         assert!(!browser.is_running());
-        assert!(!dir.exists(), "profile left behind");
+        wait_until("profile left behind", || !dir.exists());
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
         wait_until("port still open", || {
             TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err()
@@ -656,6 +693,6 @@ mod tests {
         let exe = std::env::current_exe().unwrap();
         assert!(Browser::launch(&exe, &dir, false).is_err());
         assert!(Browser::launch_with_fallback(&exe, &dir).is_err());
-        assert!(!dir.exists());
+        wait_until("profile left behind", || !dir.exists());
     }
 }
