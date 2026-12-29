@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use time::OffsetDateTime;
 
 use super::{Index, RACY_WINDOW_NS, now_ns, scan};
@@ -62,7 +62,12 @@ impl Index {
                 .map(String::as_str)
                 .filter(|p| !present.contains(p)),
         );
-        let tx = self.conn.transaction()?;
+        if gone.is_empty() && parsed.is_empty() {
+            return Ok(0);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         for path in &gone {
             changed += tx.execute("DELETE FROM externals WHERE path = ?1", [path])?;
         }

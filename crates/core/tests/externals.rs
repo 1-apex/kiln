@@ -4,6 +4,7 @@
 mod common;
 
 use std::fs;
+use std::time::{Duration, SystemTime};
 
 use common::Env;
 use kiln_core::ExternalPrefix;
@@ -140,7 +141,7 @@ fn rebuild_and_edits_keep_the_externals_index_in_step() {
         Some("Second")
     );
 
-    std::thread::sleep(std::time::Duration::from_millis(2100));
+    std::thread::sleep(Duration::from_millis(2100));
     assert_eq!(index.sync().unwrap().externals, 0);
 
     fs::remove_file(env.ws.root().join("external").join("UX-1.md")).unwrap();
@@ -149,6 +150,59 @@ fn rebuild_and_edits_keep_the_externals_index_in_step() {
 
     index.rebuild().unwrap();
     assert_eq!(index.externals().unwrap().len(), 1);
+}
+
+/// Holds the write lock of the index on a connection of its own, with a pending change.
+fn other_writer(env: &Env) -> rusqlite::Connection {
+    let conn = rusqlite_conn(&kiln_core::index::index_path(&env.ws, &env.dirs));
+    conn.execute_batch(
+        "BEGIN IMMEDIATE; INSERT INTO meta (key, value) VALUES ('other_writer', '1');",
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn a_sync_that_rewrites_a_stub_waits_for_another_writer() {
+    let env = Env::new();
+    ensure_external_stub(&env.ws, "UX-1", "").unwrap();
+    let mut index = Index::open(&env.ws, &env.dirs).unwrap();
+    index.sync().unwrap();
+    fs::write(
+        env.ws.root().join("external").join("UX-1.md"),
+        "---\nid: UX-1\ntitle: Renamed\ncreated: 2026-12-21T10:00:00Z\n---\n",
+    )
+    .unwrap();
+
+    let writer = other_writer(&env);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        writer.execute_batch("COMMIT").unwrap();
+    });
+    let report = index.sync();
+    release.join().unwrap();
+    assert_eq!(report.unwrap().externals, 1);
+    assert_eq!(
+        index.external("UX-1").unwrap().unwrap().title.as_deref(),
+        Some("Renamed")
+    );
+}
+
+#[test]
+fn a_sync_with_nothing_to_do_does_not_wait_for_another_writer() {
+    let env = Env::new();
+    ensure_external_stub(&env.ws, "UX-1", "").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(env.ws.root().join("external").join("UX-1.md"))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(60))
+        .unwrap();
+    let mut index = Index::open(&env.ws, &env.dirs).unwrap();
+    index.sync().unwrap();
+
+    let _writer = other_writer(&env);
+    assert_eq!(index.sync().unwrap().externals, 0);
 }
 
 #[test]
