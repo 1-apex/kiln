@@ -22,6 +22,12 @@ pub const ENV_BROWSER: &str = "KILN_CHROME";
 pub const ENV_NO_SANDBOX: &str = "KILN_CHROME_NO_SANDBOX";
 
 const START_TIMEOUT: Duration = Duration::from_secs(20);
+const REMOVE_RETRY: Duration = Duration::from_millis(500);
+const REMOVE_LIMIT: Duration = Duration::from_secs(300);
+
+/// Folders still being removed in the background. Held during each try, so [`keep_folder`]
+/// waits out one under way.
+static REMOVING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// [`ENV_BROWSER`], else an installed Chrome, Edge or Chromium. Nothing is downloaded.
 pub fn find_browser() -> Option<PathBuf> {
@@ -240,6 +246,7 @@ impl Browser {
     pub fn launch(exe: &Path, dir: &Path, headed: bool) -> Result<Arc<Self>> {
         let fail = |what: String| Error::Session(format!("browser: {what}"));
         let profile = dir.join("profile");
+        keep_folder(dir);
         std::fs::create_dir_all(&profile).map_err(|e| Error::io("create", &profile, e))?;
         if cfg!(windows) {
             let state = profile.join("Local State");
@@ -338,9 +345,6 @@ impl Browser {
     ///
     /// At `let _ = p.watchdog.kill();`: The watchdog first: it must not act on a process ID that is
     /// free again.
-    ///
-    /// At `for _ in 0..40`: Windows keeps profile files locked for a moment after the processes
-    /// die.
     pub fn kill(&self) {
         let Some(mut p) = self.lock().take() else {
             return;
@@ -348,14 +352,7 @@ impl Browser {
         let _ = p.watchdog.kill();
         let _ = p.watchdog.wait();
         kill_tree(&mut p.browser);
-        for _ in 0..40 {
-            match std::fs::remove_dir_all(&self.dir) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                _ => break,
-            }
-        }
+        remove_folder(&self.dir);
     }
 }
 
@@ -363,6 +360,50 @@ impl Drop for Browser {
     fn drop(&mut self) {
         self.kill();
     }
+}
+
+fn removing() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    REMOVING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// True once `dir` is gone.
+fn removed(dir: &Path) -> bool {
+    !matches!(std::fs::remove_dir_all(dir), Err(e) if e.kind() != std::io::ErrorKind::NotFound)
+}
+
+/// Removes a dead browser's folder. Windows keeps profile files locked for a moment after the
+/// processes die, on a busy machine for more than the 2 s this call waits: the tries then go
+/// on in the background, for at most [`REMOVE_LIMIT`]. A folder left when Kiln exits stays.
+fn remove_folder(dir: &Path) {
+    for _ in 0..40 {
+        if removed(dir) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let dir = dir.to_path_buf();
+    removing().push(dir.clone());
+    let _ = std::thread::Builder::new()
+        .name("browser-remove".into())
+        .spawn(move || {
+            let start = Instant::now();
+            loop {
+                std::thread::sleep(REMOVE_RETRY);
+                let mut left = removing();
+                if !left.contains(&dir) {
+                    return;
+                }
+                if removed(&dir) || start.elapsed() > REMOVE_LIMIT {
+                    left.retain(|d| *d != dir);
+                    return;
+                }
+            }
+        });
+}
+
+/// A new browser takes `dir` (the headed fallback does): it is no longer to be removed.
+fn keep_folder(dir: &Path) {
+    removing().retain(|d| d != dir);
 }
 
 /// Cleans up when the browser exits on its own (crash, or closed over the debug port).
@@ -390,6 +431,52 @@ mod tests {
 
     fn words(line: &str) -> Vec<String> {
         crate::session::split_command(line)
+    }
+
+    /// A browser folder beside another one, with a file that cannot be deleted while it is held.
+    #[cfg(windows)]
+    fn held_folder(root: &Path) -> (PathBuf, PathBuf, std::fs::File) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (dir, other) = (root.join("one"), root.join("two"));
+        std::fs::create_dir_all(dir.join("profile")).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let held = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .share_mode(0)
+            .open(dir.join("profile").join("LOCK"))
+            .unwrap();
+        (dir, other, held)
+    }
+
+    /// Windows only: elsewhere an open file does not stop its folder being removed.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_locked_past_the_first_tries_is_removed_once_released() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, other, held) = held_folder(tmp.path());
+        remove_folder(&dir);
+        assert!(dir.exists());
+        drop(held);
+        let start = Instant::now();
+        while dir.exists() {
+            assert!(start.elapsed() < Duration::from_secs(60), "folder left");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(other.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_taken_by_a_new_browser_is_no_longer_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, _, held) = held_folder(tmp.path());
+        remove_folder(&dir);
+        keep_folder(&dir);
+        drop(held);
+        std::thread::sleep(REMOVE_RETRY * 3);
+        assert!(dir.exists());
     }
 
     #[test]
