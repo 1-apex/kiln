@@ -11,7 +11,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme, Disableable, Icon, Sizable};
+use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable};
 use kiln_core::settings::Side;
 use kiln_core::time::OffsetDateTime;
 use kiln_core::usage::format_tokens;
@@ -150,6 +150,11 @@ impl GhostsPanel {
     pub fn set_tree(&mut self, tree: bool, cx: &mut Context<Self>) {
         self.show_tree = tree;
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shows_tree(&self) -> bool {
+        self.show_tree
     }
 
     #[cfg(test)]
@@ -360,7 +365,10 @@ impl Render for GhostsPanel {
                 .child(
                     Button::new(id)
                         .label(label)
-                        .when(tree != show_tree, |b| b.ghost())
+                        .ghost()
+                        .selected(tree == show_tree)
+                        .aria_selected(tree == show_tree)
+                        .rounded(radius::MD)
                         .small()
                         .h(HIT_TARGET)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_tree(tree, cx))),
@@ -370,9 +378,20 @@ impl Render for GhostsPanel {
         let views = div()
             .flex()
             .flex_none()
-            .rounded(radius::MD)
+            .relative()
             .child(view_button("ghosts-view-list", "List", false))
             .child(view_button("ghosts-view-tree", "Tree", true))
+            // The outline round both is laid over them, so the control stays as high as they are.
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(border),
+            )
             .child(self.mark("ghosts-views"));
         let switch = Switch::new("ghosts-switch")
             .checked(on)

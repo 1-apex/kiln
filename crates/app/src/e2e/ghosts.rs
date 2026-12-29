@@ -16,7 +16,7 @@ use kiln_core::windows::MAIN_WINDOW;
 use kiln_core::workspace::Workspace;
 
 use super::Harness;
-use super::sessions::area;
+use super::sessions::{area, click};
 use crate::background;
 use crate::close_prompt::Target;
 use crate::ghosts_model::{Group, Passed, Row, Snapshot};
@@ -430,6 +430,27 @@ fn the_header_wraps_to_three_rows_at_200_px() {
     );
     assert_header_bounds(outer, &controls);
     assert_eq!(lines(&controls), 3, "{controls:?}");
+}
+
+#[test]
+fn list_and_tree_are_one_choice() {
+    let mut h = Harness::new("ghosts-views-choice");
+    h.open_workspace();
+    let panel = open_panel(&mut h);
+    h.settle();
+    let choose = |h: &mut Harness, name: &str| {
+        let at = panel
+            .read_with(&h.cx, |p, _| p.mark_bounds(name))
+            .expect("the view button is drawn");
+        click(h, at.center());
+        h.settle();
+        panel.read_with(&h.cx, |p, _| p.shows_tree())
+    };
+    assert!(!panel.read_with(&h.cx, |p, _| p.shows_tree()));
+    assert!(choose(&mut h, "ghosts-view-tree"));
+    assert!(choose(&mut h, "ghosts-view-tree"));
+    assert!(!choose(&mut h, "ghosts-view-list"));
+    assert!(!choose(&mut h, "ghosts-view-list"));
 }
 
 #[test]
